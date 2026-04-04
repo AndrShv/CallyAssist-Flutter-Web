@@ -28,6 +28,7 @@ class _LoginScreenState extends State<LoginScreen>
   static const String _googleClientId = '581512564337-kgoa5d4v66bplr2v7hdm83avamcb8tps.apps.googleusercontent.com';
   static const String _redirectScheme = 'com.andrshv.cally';
   static const String _apiBaseUrl = 'http://192.168.3.86:8081/api/auth';
+  static const String _springBaseUrl = 'https://knox-exopoditic-azalea.ngrok-free.dev';
   // ────────────────────────────────────────────────────────────────
 
   final _storage = const FlutterSecureStorage();
@@ -77,6 +78,7 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
 
+
   Future<void> _handleGoogleSignIn() async {
     setState(() {
       _isLoading = true;
@@ -84,68 +86,49 @@ class _LoginScreenState extends State<LoginScreen>
     });
 
     try {
-      // 1. Открываем Google OAuth в браузере
+      // 1. Открываем Spring Boot OAuth2 endpoint — он сам пойдёт в Google
       final result = await FlutterWebAuth2.authenticate(
-        url: 'https://accounts.google.com/o/oauth2/v2/auth'
-            '?client_id=$_googleClientId'
-            '&redirect_uri=$_redirectScheme://oauth'
-            '&response_type=code'
-            '&scope=openid%20email%20profile'
-            '&access_type=offline'
-            '&prompt=consent',
+        url: '$_springBaseUrl/oauth2/authorization/google',
         callbackUrlScheme: _redirectScheme,
       );
 
-      // 2. Достаём code из callback URL
-      final code = Uri.parse(result).queryParameters['code'];
-      if (code == null) throw Exception('Не получили code от Google');
+      // 2. Spring Boot после успеха редиректит на наш deep link с токеном
+      // com.andrshv.cally://oauth?token=JWT
+      final uri = Uri.parse(result);
+      final token = uri.queryParameters['token'];
 
-      // 3. Отправляем code на Spring Boot
-      final response = await Dio().post(
-        '$_apiBaseUrl/auth/google',
-        data: {'code': code},
+      if (token == null) throw Exception('Не получили токен');
+
+      // 3. Получаем данные пользователя
+      final response = await Dio().get(
+        '$_springBaseUrl/api/auth/me',
         options: Options(
-          headers: {'Content-Type': 'application/json'},
+          headers: {'Authorization': 'Bearer $token'},
           receiveTimeout: const Duration(seconds: 15),
-          sendTimeout: const Duration(seconds: 15),
         ),
       );
 
-      if (response.statusCode != 200) {
-        throw Exception('Ошибка сервера: ${response.statusCode}');
-      }
+      final userName = response.data['username'] as String? ?? '';
+      final userPhoto = response.data['avatarUrl'] as String?;
 
-      // 4. Сохраняем JWT и данные пользователя
-      final jwt = response.data['token'] as String;
-      final user = response.data['user'] as Map<String, dynamic>;
-      final userName = user['name'] as String? ?? '';
-      final userPhoto = user['photo'] as String?;
-
+      // 4. Сохраняем
       await Future.wait([
-        _storage.write(key: 'jwt', value: jwt),
+        _storage.write(key: 'jwt', value: token),
         _storage.write(key: 'user_name', value: userName),
         if (userPhoto != null)
           _storage.write(key: 'user_photo', value: userPhoto),
       ]);
 
-      // 5. Переходим на главный экран
-      if (mounted) {
-        _navigateToHome(name: userName, photo: userPhoto);
-      }
+      if (mounted) _navigateToHome(name: userName, photo: userPhoto);
+
     } on DioException catch (e) {
       setState(() {
         _isLoading = false;
-        if (e.type == DioExceptionType.connectionTimeout ||
-            e.type == DioExceptionType.receiveTimeout) {
-          _errorMessage = 'Сервер не отвечает. Проверь подключение.';
-        } else if (e.response?.statusCode == 401) {
-          _errorMessage = 'Ошибка авторизации. Попробуй ещё раз.';
-        } else {
-          _errorMessage = 'Ошибка: ${e.message}';
-        }
+        _errorMessage = e.type == DioExceptionType.connectionTimeout
+            ? 'Сервер не отвечает. Проверь подключение.'
+            : 'Ошибка: ${e.message}';
       });
     } catch (e) {
-      // Если юзер просто закрыл браузер — не показываем ошибку
       final msg = e.toString();
       if (msg.contains('canceled') || msg.contains('UserCanceled')) {
         setState(() => _isLoading = false);
