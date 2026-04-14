@@ -6,6 +6,8 @@ import '../widgets/cally_character.dart';
 import '../widgets/glass_panel.dart';
 import '../widgets/profile_menu.dart';
 import '../widgets/chat_history_drawer.dart';
+import '../services/api_service.dart';
+import 'chats_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final String userName;
@@ -34,7 +36,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late Animation<double> _pulse;
   late Animation<double> _charFloat;
 
-  // Mock chat messages
   final List<Map<String, dynamic>> _messages = [
     {
       'role': 'assistant',
@@ -46,24 +47,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-
     _pulseController = AnimationController(
-      duration: const Duration(seconds: 2),
-      vsync: this,
-    )..repeat(reverse: false);
-
+      duration: const Duration(seconds: 2), vsync: this)..repeat();
     _pulse = Tween<double>(begin: 1.0, end: 1.3).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeOut),
-    );
-
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeOut));
     _charController = AnimationController(
-      duration: const Duration(seconds: 3),
-      vsync: this,
-    )..repeat(reverse: true);
-
+      duration: const Duration(seconds: 3), vsync: this)..repeat(reverse: true);
     _charFloat = Tween<double>(begin: -8, end: 8).animate(
-      CurvedAnimation(parent: _charController, curve: Curves.easeInOut),
-    );
+      CurvedAnimation(parent: _charController, curve: Curves.easeInOut));
   }
 
   @override
@@ -78,23 +69,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void _toggleVoice() {
     setState(() => _isListening = !_isListening);
     HapticFeedback.mediumImpact();
-    if (_isListening) {
-      // TODO: start speech recognition
-    }
   }
 
   void _sendMessage(String text) {
     if (text.trim().isEmpty) return;
     HapticFeedback.lightImpact();
     setState(() {
-      _messages.add({
-        'role': 'user',
-        'text': text,
-        'time': _currentTime(),
-      });
+      _messages.add({'role': 'user', 'text': text, 'time': _currentTime()});
       _textController.clear();
     });
-    // TODO: call backend/LLM
     Future.delayed(const Duration(milliseconds: 800), () {
       if (mounted) {
         setState(() {
@@ -118,7 +101,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppTheme.bgDeep,
-      // Left drawer — chat history
       drawer: const ChatHistoryDrawer(),
       body: Stack(
         children: [
@@ -128,15 +110,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               children: [
                 _buildTopBar(),
                 Expanded(
-                  child: _isVoiceMode
-                      ? _buildVoiceView()
-                      : _buildChatView(),
-                ),
+                  child: _isVoiceMode ? _buildVoiceView() : _buildChatView()),
                 _buildBottomBar(),
               ],
             ),
           ),
-          // Profile menu overlay
           if (_isProfileMenuOpen)
             ProfileMenu(
               userName: widget.userName,
@@ -148,15 +126,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  // ─────────────────────────── TOP BAR ───────────────────────────
-
   Widget _buildTopBar() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // Hamburger — opens chat history
           _TopBarButton(
             onTap: () => _scaffoldKey.currentState?.openDrawer(),
             child: Column(
@@ -164,148 +139,102 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _HamburgerLine(width: 18),
-                const SizedBox(height: 4),
-                _HamburgerLine(width: 13),
-                const SizedBox(height: 4),
-                _HamburgerLine(width: 16),
+                _HLine(width: 18), const SizedBox(height: 4),
+                _HLine(width: 13), const SizedBox(height: 4),
+                _HLine(width: 16),
               ],
             ),
           ),
-
-          // App name
-          const Text(
-            'Cally',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.textPrimary,
-              letterSpacing: -0.3,
-            ),
-          ),
-
-          // Profile avatar
-          GestureDetector(
-            onTap: () {
-              setState(() => _isProfileMenuOpen = true);
-              HapticFeedback.lightImpact();
-            },
-            child: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: widget.userPhotoUrl == null
-                    ? AppTheme.brandGradient
-                    : null,
-                border: Border.all(
-                  color: AppTheme.glassBorderMid,
-                  width: 1.5,
+          const Text('Cally',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary, letterSpacing: -0.3)),
+          Row(
+            children: [
+              // Chats icon
+              _TopBarButton(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ChatsScreen()),
+                ),
+                child: const Icon(Icons.chat_bubble_outline_rounded,
+                    size: 16, color: AppTheme.textSecondary),
+              ),
+              const SizedBox(width: 8),
+              // Profile
+              GestureDetector(
+                onTap: () {
+                  setState(() => _isProfileMenuOpen = true);
+                  HapticFeedback.lightImpact();
+                },
+                child: Container(
+                  width: 36, height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: widget.userPhotoUrl == null
+                        ? AppTheme.brandGradient
+                        : null,
+                    border: Border.all(color: AppTheme.glassBorderMid, width: 1.5),
+                  ),
+                  child: Center(
+                    child: Text(
+                      widget.userName.isNotEmpty
+                          ? widget.userName[0].toUpperCase()
+                          : 'A',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
+                          color: Colors.white),
+                    ),
+                  ),
                 ),
               ),
-              child: widget.userPhotoUrl != null
-                  ? ClipOval(
-                      child: Image.network(
-                        widget.userPhotoUrl!,
-                        fit: BoxFit.cover,
-                      ),
-                    )
-                  : Center(
-                      child: Text(
-                        widget.userName.isNotEmpty
-                            ? widget.userName[0].toUpperCase()
-                            : 'A',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-            ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  // ─────────────────────────── VOICE VIEW ───────────────────────────
-
   Widget _buildVoiceView() {
     return Column(
       children: [
         const Spacer(),
-
-        // Greeting
         AnimatedOpacity(
           opacity: _isListening ? 0 : 1,
           duration: const Duration(milliseconds: 300),
           child: Column(
             children: [
-              Text(
-                _getGreeting(),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.textTertiary,
-                  letterSpacing: 0.5,
-                ),
-              ),
+              Text(_getGreeting(),
+                  style: const TextStyle(fontSize: 12, color: AppTheme.textTertiary,
+                      letterSpacing: 0.5)),
               const SizedBox(height: 4),
-              Text(
-                widget.userName,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textPrimary,
-                  letterSpacing: -0.5,
-                ),
-              ),
+              Text(widget.userName,
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600,
+                      color: AppTheme.textPrimary, letterSpacing: -0.5)),
             ],
           ),
         ),
-
         const SizedBox(height: 20),
-
-        // Character
         AnimatedBuilder(
           animation: _charFloat,
           builder: (_, child) => Transform.translate(
-            offset: Offset(0, _charFloat.value),
-            child: child,
-          ),
+            offset: Offset(0, _charFloat.value), child: child),
           child: const CallyCharacter(size: 200),
         ),
-
         const SizedBox(height: 20),
-
-        // Status text
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 400),
           child: _isListening
               ? _buildListeningWave()
-              : const Text(
-                  'Скажи "Hey Cally"',
+              : const Text('Скажи "Hey Cally"',
                   key: ValueKey('hint'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.textTertiary,
-                  ),
-                ),
+                  style: TextStyle(fontSize: 13, color: AppTheme.textTertiary)),
         ),
-
         const Spacer(),
-
-        // Today's tasks card
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: _buildTasksCard(),
         ),
-
         const SizedBox(height: 12),
-
-        // Voice button
         _buildVoiceButton(),
-
         const SizedBox(height: 8),
       ],
     );
@@ -319,12 +248,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return AnimatedBuilder(
           animation: _pulseController,
           builder: (_, __) {
-            final phase = (i / 5) * 2 * 3.14159;
-            final h = 8 + 16 * (0.5 + 0.5 * ((_pulseController.value * 2 * 3.14159 + phase) % (2 * 3.14159) / (2 * 3.14159)));
+            final phase = (i / 5) * 6.28;
+            final h = 8 + 16 * (0.5 + 0.5 *
+                ((_pulseController.value * 6.28 + phase) % 6.28 / 6.28));
             return Container(
               margin: const EdgeInsets.symmetric(horizontal: 2),
-              width: 3,
-              height: h.clamp(6, 24),
+              width: 3, height: h.clamp(6, 24),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(4),
                 gradient: AppTheme.brandGradient,
@@ -340,8 +269,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return GestureDetector(
       onTap: _toggleVoice,
       child: SizedBox(
-        width: 70,
-        height: 70,
+        width: 70, height: 70,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -351,37 +279,26 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 builder: (_, __) => Transform.scale(
                   scale: _pulse.value,
                   child: Container(
-                    width: 70,
-                    height: 70,
+                    width: 70, height: 70,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppTheme.purple.withOpacity(0.3),
-                        width: 1,
-                      ),
+                      border: Border.all(color: AppTheme.purple.withOpacity(0.3)),
                     ),
                   ),
                 ),
               ),
             Container(
-              width: 60,
-              height: 60,
+              width: 60, height: 60,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: AppTheme.brandGradient,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.purple.withOpacity(0.5),
-                    blurRadius: 24,
-                    spreadRadius: 0,
-                  ),
-                ],
+                boxShadow: [BoxShadow(
+                  color: AppTheme.purple.withOpacity(0.5),
+                  blurRadius: 24)],
               ),
               child: Icon(
                 _isListening ? Icons.stop_rounded : Icons.mic_none_rounded,
-                color: Colors.white,
-                size: 26,
-              ),
+                color: Colors.white, size: 26),
             ),
           ],
         ),
@@ -395,50 +312,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       {'color': AppTheme.cyan, 'text': 'Созвон команды', 'time': '16:30'},
       {'color': AppTheme.teal, 'text': 'День рождения Сергея 🎂', 'time': 'весь день'},
     ];
-
     return GlassPanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'СЕГОДНЯ',
-            style: TextStyle(
-              fontSize: 10,
-              color: AppTheme.textHint,
-              letterSpacing: 0.8,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
+          const Text('СЕГОДНЯ',
+              style: TextStyle(fontSize: 10, color: AppTheme.textHint,
+                  letterSpacing: 0.8, fontWeight: FontWeight.w500)),
           const SizedBox(height: 8),
           ...tasks.map((t) => Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(
               children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: t['color'] as Color,
-                  ),
-                ),
+                Container(width: 7, height: 7, decoration: BoxDecoration(
+                  shape: BoxShape.circle, color: t['color'] as Color)),
                 const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    t['text'] as String,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ),
-                Text(
-                  t['time'] as String,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.textHint,
-                  ),
-                ),
+                Expanded(child: Text(t['text'] as String,
+                    style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary))),
+                Text(t['time'] as String,
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textHint)),
               ],
             ),
           )),
@@ -446,8 +338,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ),
     );
   }
-
-  // ─────────────────────────── CHAT VIEW ───────────────────────────
 
   Widget _buildChatView() {
     return Column(
@@ -474,14 +364,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       child: Row(
         mainAxisAlignment:
             isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isUser) ...[
-            const SizedBox(
-              width: 28,
-              height: 28,
-              child: CallyCharacter(size: 28),
-            ),
+            const SizedBox(width: 28, height: 28, child: CallyCharacter(size: 28)),
             const SizedBox(width: 8),
           ],
           Flexible(
@@ -496,23 +381,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   bottomLeft: Radius.circular(isUser ? 18 : 4),
                   bottomRight: Radius.circular(isUser ? 4 : 18),
                 ),
-                border: isUser
-                    ? null
-                    : Border.all(color: AppTheme.glassBorder, width: 0.5),
+                border: isUser ? null : Border.all(
+                    color: AppTheme.glassBorder, width: 0.5),
               ),
-              child: Text(
-                msg['text'] as String,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: isUser
-                      ? Colors.white
-                      : AppTheme.textSecondary,
-                  height: 1.4,
-                ),
-              ),
+              child: Text(msg['text'] as String,
+                  style: TextStyle(
+                    fontSize: 14, height: 1.4,
+                    color: isUser ? Colors.white : AppTheme.textSecondary)),
             ),
           ),
-          if (isUser) const SizedBox(width: 4),
         ],
       ),
     );
@@ -527,16 +404,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             child: TextField(
               controller: _textController,
               focusNode: _textFocus,
-              style: const TextStyle(
-                fontSize: 15,
-                color: AppTheme.textPrimary,
-              ),
+              style: const TextStyle(fontSize: 15, color: AppTheme.textPrimary),
               decoration: const InputDecoration(
                 hintText: 'Напиши что-нибудь...',
-                hintStyle: TextStyle(
-                  color: AppTheme.textHint,
-                  fontSize: 15,
-                ),
+                hintStyle: TextStyle(color: AppTheme.textHint, fontSize: 15),
                 border: InputBorder.none,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
@@ -548,25 +419,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           GestureDetector(
             onTap: () => _sendMessage(_textController.text),
             child: Container(
-              width: 34,
-              height: 34,
+              width: 34, height: 34,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: AppTheme.brandGradient,
               ),
-              child: const Icon(
-                Icons.arrow_upward_rounded,
-                color: Colors.white,
-                size: 18,
-              ),
+              child: const Icon(Icons.arrow_upward_rounded,
+                  color: Colors.white, size: 18),
             ),
           ),
         ],
       ),
     );
   }
-
-  // ─────────────────────────── BOTTOM BAR ───────────────────────────
 
   Widget _buildBottomBar() {
     return Container(
@@ -579,43 +444,32 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _ModeTab(
-            label: 'Голос',
-            icon: Icons.mic_none_rounded,
-            selected: _isVoiceMode,
-            onTap: () => setState(() => _isVoiceMode = true),
-          ),
-          _ModeTab(
-            label: 'Текст',
-            icon: Icons.chat_bubble_outline_rounded,
-            selected: !_isVoiceMode,
-            onTap: () {
-              setState(() => _isVoiceMode = false);
-              Future.delayed(
-                const Duration(milliseconds: 100),
-                () => _textFocus.requestFocus(),
-              );
-            },
-          ),
+          _ModeTab(label: 'Голос', icon: Icons.mic_none_rounded,
+              selected: _isVoiceMode,
+              onTap: () => setState(() => _isVoiceMode = true)),
+          _ModeTab(label: 'Текст', icon: Icons.chat_bubble_outline_rounded,
+              selected: !_isVoiceMode,
+              onTap: () {
+                setState(() => _isVoiceMode = false);
+                Future.delayed(const Duration(milliseconds: 100),
+                    () => _textFocus.requestFocus());
+              }),
         ],
       ),
     );
   }
 
   String _getGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'ДОБРОЕ УТРО';
-    if (hour < 18) return 'ДОБРЫЙ ДЕНЬ';
+    final h = DateTime.now().hour;
+    if (h < 12) return 'ДОБРОЕ УТРО';
+    if (h < 18) return 'ДОБРЫЙ ДЕНЬ';
     return 'ДОБРЫЙ ВЕЧЕР';
   }
 }
 
-// ─────────────────────────── HELPERS ───────────────────────────
-
 class _TopBarButton extends StatelessWidget {
   final Widget child;
   final VoidCallback onTap;
-
   const _TopBarButton({required this.child, required this.onTap});
 
   @override
@@ -623,8 +477,7 @@ class _TopBarButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 36,
-        height: 36,
+        width: 36, height: 36,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
           color: AppTheme.glassWhite,
@@ -637,15 +490,13 @@ class _TopBarButton extends StatelessWidget {
   }
 }
 
-class _HamburgerLine extends StatelessWidget {
+class _HLine extends StatelessWidget {
   final double width;
-  const _HamburgerLine({required this.width});
-
+  const _HLine({required this.width});
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: width,
-      height: 1.5,
+      width: width, height: 1.5,
       decoration: BoxDecoration(
         color: AppTheme.textSecondary,
         borderRadius: BorderRadius.circular(2),
@@ -659,13 +510,8 @@ class _ModeTab extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
-
-  const _ModeTab({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
+  const _ModeTab({required this.label, required this.icon,
+      required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -673,7 +519,6 @@ class _ModeTab extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOut,
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(30),
@@ -682,22 +527,12 @@ class _ModeTab extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected
-                  ? Colors.white
-                  : AppTheme.textTertiary,
-            ),
+            Icon(icon, size: 16,
+                color: selected ? Colors.white : AppTheme.textTertiary),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: selected ? Colors.white : AppTheme.textTertiary,
-              ),
-            ),
+            Text(label,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500,
+                    color: selected ? Colors.white : AppTheme.textTertiary)),
           ],
         ),
       ),

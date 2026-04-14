@@ -6,12 +6,14 @@ class GlassButton extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
   final bool isLoading;
+  final bool isPrimary;
 
   const GlassButton({
     super.key,
     required this.child,
     this.onTap,
     this.isLoading = false,
+    this.isPrimary = false,
   });
 
   @override
@@ -60,24 +62,23 @@ class _GlassButtonState extends State<GlassButton>
           padding: const EdgeInsets.symmetric(vertical: 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: const Color(0x12FFFFFF),
-            border: Border.all(
-              color: AppTheme.glassBorderMid,
-              width: 0.5,
-            ),
+            gradient: widget.isPrimary ? AppTheme.brandGradient : null,
+            color: widget.isPrimary ? null : const Color(0x12FFFFFF),
+            border: widget.isPrimary
+                ? null
+                : Border.all(color: AppTheme.glassBorderMid, width: 0.5),
           ),
           child: widget.isLoading
               ? const Center(
                   child: SizedBox(
-                    width: 20,
-                    height: 20,
+                    width: 20, height: 20,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       valueColor: AlwaysStoppedAnimation(AppTheme.purpleLight),
                     ),
                   ),
                 )
-              : widget.child,
+              : Center(child: widget.child),
         ),
       ),
     );

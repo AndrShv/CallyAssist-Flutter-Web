@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
-import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:dio/dio.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_button.dart';
 import '../widgets/animated_orbs.dart';
 import 'home_screen.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -21,30 +21,21 @@ class _LoginScreenState extends State<LoginScreen>
   late AnimationController _floatController;
   late Animation<double> _fadeIn;
   late Animation<double> _float;
+
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _obscurePassword = true;
   String? _errorMessage;
-
-  // ─── Конфигурация — поменяй под свои значения ───────────────────
-  static const String _googleClientId = '581512564337-kgoa5d4v66bplr2v7hdm83avamcb8tps.apps.googleusercontent.com';
-  static const String _redirectScheme = 'com.andrshv.cally';
-  static const String _apiBaseUrl = 'http://192.168.3.86:8081/api/auth';
-  static const String _springBaseUrl = 'https://knox-exopoditic-azalea.ngrok-free.dev';
-  // ────────────────────────────────────────────────────────────────
-
-  final _storage = const FlutterSecureStorage();
 
   @override
   void initState() {
     super.initState();
-
     _fadeController = AnimationController(
       duration: const Duration(milliseconds: 1200),
       vsync: this,
     );
-    _fadeIn = CurvedAnimation(
-      parent: _fadeController,
-      curve: Curves.easeOut,
-    );
+    _fadeIn = CurvedAnimation(parent: _fadeController, curve: Curves.easeOut);
 
     _floatController = AnimationController(
       duration: const Duration(seconds: 3),
@@ -56,8 +47,6 @@ class _LoginScreenState extends State<LoginScreen>
     );
 
     _fadeController.forward();
-
-    // Проверяем — вдруг JWT уже сохранён (автологин)
     _checkExistingSession();
   }
 
@@ -65,92 +54,68 @@ class _LoginScreenState extends State<LoginScreen>
   void dispose() {
     _fadeController.dispose();
     _floatController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
-  /// Автологин: если JWT уже есть — сразу на главный экран
   Future<void> _checkExistingSession() async {
-    final jwt = await _storage.read(key: 'jwt');
-    if (jwt != null && mounted) {
-      final name = await _storage.read(key: 'user_name') ?? '';
-      final photo = await _storage.read(key: 'user_photo');
-      _navigateToHome(name: name, photo: photo);
+    final token = await ApiService.getToken();
+    if (token != null && mounted) {
+      final name = await ApiService.getUserName() ?? '';
+      _navigateToHome(name: name);
     }
   }
 
+  Future<void> _handleLogin() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text.trim();
 
-  Future<void> _handleGoogleSignIn() async {
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => _errorMessage = 'Заполни все поля');
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      // 1. Открываем Spring Boot OAuth2 endpoint — он сам пойдёт в Google
-      final result = await FlutterWebAuth2.authenticate(
-        url: '$_springBaseUrl/oauth2/authorization/google',
-        callbackUrlScheme: _redirectScheme,
-      );
+      final data = await ApiService.login(email: email, password: password);
+      final token = data['token'] as String;
+      await ApiService.saveToken(token);
+      await ApiService.saveUser(data);
 
-      // 2. Spring Boot после успеха редиректит на наш deep link с токеном
-      // com.andrshv.cally://oauth?token=JWT
-      final uri = Uri.parse(result);
-      final token = uri.queryParameters['token'];
-
-      if (token == null) throw Exception('Не получили токен');
-
-      // 3. Получаем данные пользователя
-      final response = await Dio().get(
-        '$_springBaseUrl/api/auth/me',
-        options: Options(
-          headers: {'Authorization': 'Bearer $token'},
-          receiveTimeout: const Duration(seconds: 15),
-        ),
-      );
-
-      final userName = response.data['username'] as String? ?? '';
-      final userPhoto = response.data['avatarUrl'] as String?;
-
-      // 4. Сохраняем
-      await Future.wait([
-        _storage.write(key: 'jwt', value: token),
-        _storage.write(key: 'user_name', value: userName),
-        if (userPhoto != null)
-          _storage.write(key: 'user_photo', value: userPhoto),
-      ]);
-
-      if (mounted) _navigateToHome(name: userName, photo: userPhoto);
-
+      if (mounted) _navigateToHome(name: data['username'] ?? '');
     } on DioException catch (e) {
       setState(() {
         _isLoading = false;
-        _errorMessage = e.type == DioExceptionType.connectionTimeout
-            ? 'Сервер не отвечает. Проверь подключение.'
-            : 'Ошибка: ${e.message}';
+        if (e.response?.statusCode == 401) {
+          _errorMessage = 'Неверный email или пароль';
+        } else if (e.type == DioExceptionType.connectionTimeout) {
+          _errorMessage = 'Сервер не отвечает';
+        } else {
+          _errorMessage = 'Ошибка: ${e.message}';
+        }
       });
     } catch (e) {
-      final msg = e.toString();
-      if (msg.contains('canceled') || msg.contains('UserCanceled')) {
-        setState(() => _isLoading = false);
-        return;
-      }
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Что-то пошло не так. Попробуй ещё раз.';
+        _errorMessage = 'Что-то пошло не так';
       });
     }
   }
 
-  void _navigateToHome({required String name, String? photo}) {
+  void _navigateToHome({required String name}) {
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         pageBuilder: (_, __, ___) => HomeScreen(
           userName: name,
-          userPhotoUrl: photo,
+          userPhotoUrl: null,
         ),
-        transitionsBuilder: (_, anim, __, child) {
-          return FadeTransition(opacity: anim, child: child);
-        },
+        transitionsBuilder: (_, anim, __, child) =>
+            FadeTransition(opacity: anim, child: child),
         transitionDuration: const Duration(milliseconds: 600),
       ),
     );
@@ -162,64 +127,55 @@ class _LoginScreenState extends State<LoginScreen>
       backgroundColor: AppTheme.bgDeep,
       body: Stack(
         children: [
-          // Background orbs
           const AnimatedOrbs(),
-
-          // Content
           SafeArea(
             child: FadeTransition(
               opacity: _fadeIn,
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 28),
                 child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Spacer(flex: 2),
+                    const SizedBox(height: 48),
 
-                    // Logo + floating character
+                    // Logo
                     AnimatedBuilder(
                       animation: _float,
-                      builder: (context, child) {
-                        return Transform.translate(
-                          offset: Offset(0, _float.value),
-                          child: child,
-                        );
-                      },
+                      builder: (_, child) => Transform.translate(
+                        offset: Offset(0, _float.value),
+                        child: child,
+                      ),
                       child: _buildLogo(),
                     ),
 
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
 
-                    // Title
                     const Text(
                       'Cally',
                       style: TextStyle(
-                        fontSize: 36,
+                        fontSize: 32,
                         fontWeight: FontWeight.w600,
                         color: AppTheme.textPrimary,
                         letterSpacing: -1.0,
                       ),
                     ),
 
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
 
                     const Text(
-                      'Твой голосовой ассистент.\nВойди, чтобы начать.',
-                      textAlign: TextAlign.center,
+                      'Войди в свой аккаунт',
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 14,
                         color: AppTheme.textTertiary,
-                        height: 1.5,
-                        fontWeight: FontWeight.w400,
                       ),
                     ),
 
-                    const Spacer(flex: 2),
+                    const SizedBox(height: 36),
 
-                    // Google sign in
+                    // Google OAuth button
                     GlassButton(
-                      onTap: _isLoading ? null : _handleGoogleSignIn,
-                      isLoading: _isLoading,
+                      onTap: _isLoading ? null : () {
+                        // TODO: Google OAuth через Spring Boot
+                      },
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -237,121 +193,138 @@ class _LoginScreenState extends State<LoginScreen>
                       ),
                     ),
 
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 16),
 
                     // Divider
                     Row(
                       children: [
-                        Expanded(
-                          child: Container(
-                            height: 0.5,
-                            color: AppTheme.glassBorder,
-                          ),
-                        ),
+                        Expanded(child: Container(height: 0.5, color: AppTheme.glassBorder)),
                         const Padding(
                           padding: EdgeInsets.symmetric(horizontal: 12),
-                          child: Text(
-                            'или',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.textHint,
-                            ),
-                          ),
+                          child: Text('или', style: TextStyle(fontSize: 12, color: AppTheme.textHint)),
                         ),
-                        Expanded(
-                          child: Container(
-                            height: 0.5,
-                            color: AppTheme.glassBorder,
-                          ),
-                        ),
+                        Expanded(child: Container(height: 0.5, color: AppTheme.glassBorder)),
                       ],
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // Email field
+                    _GlassTextField(
+                      controller: _emailController,
+                      hint: 'Email',
+                      icon: Icons.email_outlined,
+                      keyboardType: TextInputType.emailAddress,
                     ),
 
                     const SizedBox(height: 12),
 
-                    // Apple sign in
-                    GlassButton(
-                      onTap: () {},
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.apple,
-                            color: AppTheme.textPrimary,
-                            size: 20,
-                          ),
-                          SizedBox(width: 10),
-                          Text(
-                            'Войти через Apple',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                        ],
+                    // Password field
+                    _GlassTextField(
+                      controller: _passwordController,
+                      hint: 'Пароль',
+                      icon: Icons.lock_outline_rounded,
+                      obscureText: _obscurePassword,
+                      suffix: IconButton(
+                        onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          color: AppTheme.textTertiary,
+                          size: 18,
+                        ),
                       ),
                     ),
 
-                    // Error message
+                    const SizedBox(height: 10),
+
+                    // Forgot password
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: GestureDetector(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const ForgotPasswordScreen(),
+                          ),
+                        ),
+                        child: const Text(
+                          'Забыл пароль?',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.purpleLight,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // Login button
+                    GlassButton(
+                      onTap: _isLoading ? null : _handleLogin,
+                      isLoading: _isLoading,
+                      isPrimary: true,
+                      child: const Text(
+                        'Войти',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+
+                    // Error
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 300),
                       child: _errorMessage != null
                           ? Padding(
                               key: ValueKey(_errorMessage),
-                              padding: const EdgeInsets.only(top: 16),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
-                                  color: const Color(0x1AEC4899),
-                                  border: Border.all(
-                                    color: const Color(0x33EC4899),
-                                    width: 0.5,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.error_outline_rounded,
-                                      color: AppTheme.pink,
-                                      size: 16,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        _errorMessage!,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.pink,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              padding: const EdgeInsets.only(top: 14),
+                              child: _ErrorBanner(message: _errorMessage!),
                             )
                           : const SizedBox.shrink(),
                     ),
 
-                    const Spacer(),
+                    const SizedBox(height: 28),
 
-                    // Terms
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 16),
-                      child: Text(
-                        'Продолжая, ты соглашаешься с условиями\nиспользования Cally',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.textHint,
-                          height: 1.6,
+                    // Register link
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Text(
+                          'Нет аккаунта? ',
+                          style: TextStyle(fontSize: 13, color: AppTheme.textHint),
                         ),
-                      ),
+                        GestureDetector(
+                          onTap: () => Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(builder: (_) => const RegisterScreen()),
+                          ),
+                          child: const Text(
+                            'Зарегистрироваться',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.purpleLight,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+
+                    const SizedBox(height: 24),
+
+                    const Text(
+                      'Продолжая, ты соглашаешься с условиями\nиспользования Cally',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11, color: AppTheme.textHint, height: 1.6),
+                    ),
+
+                    const SizedBox(height: 24),
                   ],
                 ),
               ),
@@ -364,147 +337,325 @@ class _LoginScreenState extends State<LoginScreen>
 
   Widget _buildLogo() {
     return Container(
-      width: 80,
-      height: 80,
+      width: 72,
+      height: 72,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0x1AFFFFFF),
-            Color(0x0AFFFFFF),
-          ],
-        ),
-        border: Border.all(
-          color: AppTheme.glassBorder,
-          width: 1,
-        ),
+        borderRadius: BorderRadius.circular(22),
+        color: const Color(0x12FFFFFF),
+        border: Border.all(color: AppTheme.glassBorder, width: 1),
       ),
       child: Center(
-        child: CustomPaint(
-          size: const Size(46, 46),
-          painter: _MiniCharacterPainter(),
+        child: CustomPaint(size: const Size(42, 42), painter: _MiniCharPainter()),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────── Register screen ───────────────────────────
+
+class RegisterScreen extends StatefulWidget {
+  const RegisterScreen({super.key});
+  @override
+  State<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends State<RegisterScreen> {
+  final _usernameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  bool _isLoading = false;
+  bool _obscure = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleRegister() async {
+    if (_usernameController.text.isEmpty ||
+        _emailController.text.isEmpty ||
+        _passwordController.text.isEmpty) {
+      setState(() => _error = 'Заполни все поля');
+      return;
+    }
+
+    setState(() { _isLoading = true; _error = null; });
+
+    try {
+      final data = await ApiService.register(
+        username: _usernameController.text.trim(),
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
+      );
+      if (mounted) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+        );
+      }
+    } on DioException catch (e) {
+      setState(() {
+        _isLoading = false;
+        _error = e.response?.statusCode == 400
+            ? 'Email уже зарегистрирован'
+            : 'Ошибка регистрации';
+      });
+    } catch (_) {
+      setState(() { _isLoading = false; _error = 'Что-то пошло не так'; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.bgDeep,
+      body: Stack(
+        children: [
+          const AnimatedOrbs(),
+          SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Column(
+                children: [
+                  const SizedBox(height: 40),
+
+                  // Back button
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: GestureDetector(
+                      onTap: () => Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      ),
+                      child: Container(
+                        width: 36, height: 36,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          color: const Color(0x0FFFFFFF),
+                          border: Border.all(color: AppTheme.glassBorder),
+                        ),
+                        child: const Icon(Icons.arrow_back_ios_new_rounded,
+                            size: 14, color: AppTheme.textSecondary),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 28),
+
+                  const Text('Создай аккаунт',
+                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600,
+                          color: AppTheme.textPrimary, letterSpacing: -0.5)),
+                  const SizedBox(height: 6),
+                  const Text('Заполни данные для регистрации',
+                      style: TextStyle(fontSize: 14, color: AppTheme.textTertiary)),
+
+                  const SizedBox(height: 32),
+
+                  _GlassTextField(
+                    controller: _usernameController,
+                    hint: 'Имя',
+                    icon: Icons.person_outline_rounded,
+                  ),
+                  const SizedBox(height: 12),
+                  _GlassTextField(
+                    controller: _emailController,
+                    hint: 'Email',
+                    icon: Icons.email_outlined,
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                  const SizedBox(height: 12),
+                  _GlassTextField(
+                    controller: _passwordController,
+                    hint: 'Пароль',
+                    icon: Icons.lock_outline_rounded,
+                    obscureText: _obscure,
+                    suffix: IconButton(
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                      icon: Icon(
+                        _obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        color: AppTheme.textTertiary, size: 18,
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  GlassButton(
+                    onTap: _isLoading ? null : _handleRegister,
+                    isLoading: _isLoading,
+                    isPrimary: true,
+                    child: const Text('Зарегистрироваться',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
+                            color: Colors.white)),
+                  ),
+
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: _ErrorBanner(message: _error!),
+                    ),
+
+                  const SizedBox(height: 28),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text('Уже есть аккаунт? ',
+                          style: TextStyle(fontSize: 13, color: AppTheme.textHint)),
+                      GestureDetector(
+                        onTap: () => Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(builder: (_) => const LoginScreen()),
+                        ),
+                        child: const Text('Войти',
+                            style: TextStyle(fontSize: 13, color: AppTheme.purpleLight,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────── Shared widgets ───────────────────────────
+
+class _GlassTextField extends StatelessWidget {
+  final TextEditingController controller;
+  final String hint;
+  final IconData icon;
+  final bool obscureText;
+  final TextInputType? keyboardType;
+  final Widget? suffix;
+
+  const _GlassTextField({
+    required this.controller,
+    required this.hint,
+    required this.icon,
+    this.obscureText = false,
+    this.keyboardType,
+    this.suffix,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        color: const Color(0x0DFFFFFF),
+        border: Border.all(color: AppTheme.glassBorder, width: 0.5),
+      ),
+      child: TextField(
+        controller: controller,
+        obscureText: obscureText,
+        keyboardType: keyboardType,
+        style: const TextStyle(fontSize: 15, color: AppTheme.textPrimary),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: AppTheme.textHint, fontSize: 15),
+          prefixIcon: Icon(icon, color: AppTheme.textTertiary, size: 18),
+          suffixIcon: suffix,
+          border: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         ),
       ),
     );
   }
 }
 
-// ─────────────────────────── Google icon ───────────────────────────
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+  const _ErrorBanner({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: const Color(0x1AEC4899),
+        border: Border.all(color: const Color(0x33EC4899), width: 0.5),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline_rounded, color: AppTheme.pink, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(message,
+                style: const TextStyle(fontSize: 12, color: AppTheme.pink)),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _GoogleIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 20,
-      height: 20,
-      child: CustomPaint(painter: _GoogleLogoPainter()),
+    return const SizedBox(
+      width: 18, height: 18,
+      child: CustomPaint(painter: _GooglePainter()),
     );
   }
 }
 
-class _GoogleLogoPainter extends CustomPainter {
+class _GooglePainter extends CustomPainter {
+  const _GooglePainter();
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2;
-
-    final paintRed = Paint()..color = const Color(0xFFEA4335);
-    final paintBlue = Paint()..color = const Color(0xFF4285F4);
-    final paintYellow = Paint()..color = const Color(0xFFFBBC05);
-    final paintGreen = Paint()..color = const Color(0xFF34A853);
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      math.pi / 2,
-      false,
-      paintBlue..style = PaintingStyle.stroke..strokeWidth = size.width * 0.22,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      0,
-      math.pi / 2,
-      false,
-      paintGreen..style = PaintingStyle.stroke..strokeWidth = size.width * 0.22,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      math.pi / 2,
-      math.pi / 2,
-      false,
-      paintYellow..style = PaintingStyle.stroke..strokeWidth = size.width * 0.22,
-    );
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      math.pi,
-      math.pi / 2,
-      false,
-      paintRed..style = PaintingStyle.stroke..strokeWidth = size.width * 0.22,
-    );
-
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2;
+    for (final entry in [
+      [const Color(0xFF4285F4), -math.pi / 2],
+      [const Color(0xFF34A853), 0.0],
+      [const Color(0xFFFBBC05), math.pi / 2],
+      [const Color(0xFFEA4335), math.pi],
+    ]) {
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: r),
+        entry[1] as double, math.pi / 2, false,
+        Paint()
+          ..color = entry[0] as Color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = size.width * 0.22,
+      );
+    }
     canvas.drawRect(
-      Rect.fromLTWH(
-        center.dx,
-        center.dy - size.height * 0.07,
-        radius * 0.9,
-        size.height * 0.15,
-      ),
-      paintBlue..style = PaintingStyle.fill,
+      Rect.fromLTWH(c.dx, c.dy - size.height * 0.07, r * 0.9, size.height * 0.15),
+      Paint()..color = const Color(0xFF4285F4),
     );
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  @override bool shouldRepaint(_) => false;
 }
 
-// ─────────────────────────── Mini character in logo ───────────────────────────
-
-class _MiniCharacterPainter extends CustomPainter {
+class _MiniCharPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final gradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      stops: const [0.0, 0.35, 0.65, 1.0],
-      colors: AppTheme.characterGradient,
-    );
-
     final paint = Paint()
-      ..shader =
-          gradient.createShader(Rect.fromLTWH(0, 0, size.width, size.height));
-
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFFC4B5FD), Color(0xFFEC4899), Color(0xFF38BDF8)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     final cx = size.width / 2;
-
-    // Body
     canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(cx, size.height * 0.72),
-        width: size.width * 0.5,
-        height: size.height * 0.45,
-      ),
-      paint,
-    );
-
-    // Head
-    canvas.drawCircle(
-      Offset(cx, size.height * 0.38),
-      size.width * 0.32,
-      paint,
-    );
-
-    // Eyes white
-    final eyePaint = Paint()..color = Colors.white.withOpacity(0.9);
-    canvas.drawCircle(Offset(cx - 6, size.height * 0.37), 4, eyePaint);
-    canvas.drawCircle(Offset(cx + 6, size.height * 0.37), 4, eyePaint);
-
-    // Pupils
-    final pupilPaint = Paint()..color = const Color(0xFF1E0A3C);
-    canvas.drawCircle(Offset(cx - 5.5, size.height * 0.37), 2, pupilPaint);
-    canvas.drawCircle(Offset(cx + 6.5, size.height * 0.37), 2, pupilPaint);
+      Rect.fromCenter(center: Offset(cx, size.height * 0.72),
+          width: size.width * 0.5, height: size.height * 0.45), paint);
+    canvas.drawCircle(Offset(cx, size.height * 0.38), size.width * 0.32, paint);
+    final eye = Paint()..color = Colors.white.withOpacity(0.9);
+    canvas.drawCircle(Offset(cx - 6, size.height * 0.37), 4, eye);
+    canvas.drawCircle(Offset(cx + 6, size.height * 0.37), 4, eye);
   }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  @override bool shouldRepaint(_) => false;
 }
