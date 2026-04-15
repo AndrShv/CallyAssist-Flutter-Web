@@ -1,26 +1,45 @@
-name: cally_mobile
-description: "A new Flutter project."
-
-publish_to: 'none'
-
+name: cally_app
+description: Cally - Voice Assistant App
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.11.4
+  sdk: ">=3.0.0 <4.0.0"
+
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
-  http: ^1.1.0
-  shared_preferences: ^2.1.1
+
+  # OAuth2 через браузер
+  flutter_web_auth_2: ^4.0.2
+
+  # Безопасное хранение JWT
+  flutter_secure_storage: ^10.0.0
+
+  # Permissions (mic, contacts)
+  permission_handler: ^11.3.0
+
+  # Speech to text
+  speech_to_text: ^7.3.0
+
+  # Animations
+  flutter_animate: ^4.5.0
+
+  # HTTP client for backend
+  dio: ^5.4.3+1
+
+  # Local storage
+  shared_preferences: ^2.2.3
+
+  # Обычные HTTP запросы
+  http: ^1.2.1
+
+  app_links: ^6.0.1
+  url_launcher: ^6.2.5
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
-  flutter_lints: ^6.0.0
+  flutter_lints: ^3.0.0
 
 flutter:
   uses-material-design: true
-
-
