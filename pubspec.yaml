@@ -33,6 +33,9 @@ dependencies:
   # Обычные HTTP запросы
   http: ^1.2.1
 
+  app_links: ^6.0.1
+  url_launcher: ^6.2.5
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

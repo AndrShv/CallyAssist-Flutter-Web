@@ -71,24 +71,46 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     HapticFeedback.mediumImpact();
   }
 
-  void _sendMessage(String text) {
+  Future<void> _sendMessage(String text) async {
     if (text.trim().isEmpty) return;
+    const String testChatId = "c7782598-abed-457b-9558-aeb01c32decb";
+
     HapticFeedback.lightImpact();
+
     setState(() {
       _messages.add({'role': 'user', 'text': text, 'time': _currentTime()});
       _textController.clear();
     });
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (mounted) {
+
+    try {
+      await ApiService.sendMessage(
+        chatId: testChatId,
+        message: text,
+      );
+
+      await Future.delayed(const Duration(seconds: 2));
+
+      final updatedHistory = await ApiService.getMessages(testChatId);
+
+      if (mounted && updatedHistory.isNotEmpty) {
         setState(() {
-          _messages.add({
-            'role': 'assistant',
-            'text': 'Понял! Работаю над этим...',
-            'time': _currentTime(),
-          });
+          _messages.clear();
+          for (var item in updatedHistory) {
+            _messages.add({
+              'role': item['messageType'] == 'ASSISTANT' ? 'assistant' : 'user',
+              'text': item['message'] ?? '',
+              'time': _currentTime(),
+            });
+          }
         });
       }
-    });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ошибка связи с бэкендом: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   String _currentTime() {

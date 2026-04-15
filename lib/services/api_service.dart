@@ -8,19 +8,26 @@ class ApiService {
   static const _storage = FlutterSecureStorage();
 
   // ── MAIN (AUTH) ──────────────────────────────────────────────
+  // ── MAIN (AUTH) ──────────────────────────────────────────────
   static final Dio _dio = Dio(BaseOptions(
     baseUrl: baseUrl,
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
-    headers: {'Content-Type': 'application/json'},
+    headers: {
+      'Content-Type': 'application/json',
+      'ngrok-skip-browser-warning': 'true',
+    },
   ))
     ..interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          options.headers['ngrok-skip-browser-warning'] = 'true';
+
           final token = await _storage.read(key: 'jwt');
           if (token != null) {
             options.headers['Authorization'] = 'Bearer $token';
           }
+
           handler.next(options);
         },
       ),
@@ -31,15 +38,21 @@ class ApiService {
     baseUrl: chatBaseUrl,
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
-    headers: {'Content-Type': 'application/json'},
+    headers: {
+      'Content-Type': 'application/json',
+      'ngrok-skip-browser-warning': 'true',
+    },
   ))
     ..interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          options.headers['ngrok-skip-browser-warning'] = 'true';
+
           final token = await _storage.read(key: 'jwt');
           if (token != null) {
             options.headers['Authorization'] = 'Bearer $token';
           }
+
           handler.next(options);
         },
       ),
@@ -125,26 +138,33 @@ class ApiService {
   // ── MESSAGES (8082) ──────────────────────────────────────────
 
   static Future<List<dynamic>> getMessages(String chatId) async {
-    final r = await _chatDio.get('/api/chat-message/chat/$chatId');
-    return r.data as List<dynamic>;
+    try {
+      final r = await _chatDio.get('/api/chat-message/chat/$chatId');
+      return r.data as List<dynamic>;
+    } catch (e) {
+      print("❌ GET MESSAGES ERROR: $e");
+      return [];
+    }
   }
 
   static Future<Map<String, dynamic>> sendMessage({
     required String chatId,
     required String message,
   }) async {
-    final userId = await getUserId();
+    try {
+      print("➡️ API CALL: /api/chat-message/send | ChatId: $chatId");
 
-    final r = await _chatDio.post('/api/chat-message/send', data: {
-      'chatId': chatId,
-      'message': message,
-      'userId': userId,
-      'messageType': 'TEXT',
-      'messageStatus': 'SENT',
-      'messageCircumstances': 'DEFAULT',
-    });
+      final r = await _chatDio.post('/api/chat-message/send', data: {
+        'chatId': chatId,
+        'message': message,
+      });
 
-    return r.data as Map<String, dynamic>;
+      print("✅ API RESPONSE SUCCESS: ${r.data}");
+      return r.data as Map<String, dynamic>;
+    } catch (e) {
+      print("❌ API SEND MESSAGE ERROR: $e");
+      rethrow;
+    }
   }
 
   // ── STORAGE ───────────────────────────────────────────────────
@@ -160,7 +180,9 @@ class ApiService {
   }
 
   static Future<String?> getToken() => _storage.read(key: 'jwt');
+
   static Future<String?> getUserId() => _storage.read(key: 'user_id');
+
   static Future<String?> getUserName() => _storage.read(key: 'user_name');
 
   static Future<void> logout() async {

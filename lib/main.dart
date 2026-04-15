@@ -1,21 +1,57 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:app_links/app_links.dart';
 import 'theme/app_theme.dart';
 import 'screens/login_screen.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await const FlutterSecureStorage().deleteAll();
+
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
     ),
   );
+
   runApp(const CallyApp());
 }
 
-class CallyApp extends StatelessWidget {
+class CallyApp extends StatefulWidget {
   const CallyApp({super.key});
+
+  @override
+  State<CallyApp> createState() => _CallyAppState();
+}
+
+class _CallyAppState extends State<CallyApp> {
+  late AppLinks _appLinks;
+
+  @override
+  void initState() {
+    super.initState();
+    _initDeepLinks();
+  }
+
+  void _initDeepLinks() {
+    _appLinks = AppLinks();
+    _appLinks.uriLinkStream.listen((uri) {
+      _handleDeepLink(uri);
+    });
+  }
+
+  void _handleDeepLink(Uri uri) {
+    if (uri.scheme == 'com.andrshv.cally') {
+      final token = uri.queryParameters['token'];
+      if (token != null) {
+        print('ТОКЕН ПОЛУЧЕН: $token');
+
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,8 +59,6 @@ class CallyApp extends StatelessWidget {
       title: 'Cally',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.system,
       home: const LoginScreen(),
     );
   }
