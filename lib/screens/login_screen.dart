@@ -103,23 +103,24 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
   }
 
   // МЕТОД: Обработка успешного получения токена через Google
-  // МЕТОД: Обработка успешного получения токена через Google
   Future<void> _handleSuccessOAuth(String token) async {
     setState(() => _isLoading = true);
+
     try {
       await ApiService.saveToken(token);
-
-        await ApiService.saveUser({'username': 'Andrey', 'token': token});
+      final user = await ApiService.getMe();
+      await ApiService.saveUser(user);
 
       setState(() => _isLoading = false);
 
       if (mounted) {
-        _navigateToHome(name: 'Andrey');
+        _navigateToHome(name: user['username'] ?? '');
       }
+
     } catch (e) {
       setState(() {
         _isLoading = false;
-        _errorMessage = 'Ошибка сохранения данных Google';
+        _errorMessage = 'Ошибка OAuth: $e';
       });
     }
   }

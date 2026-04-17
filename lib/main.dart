@@ -32,7 +32,6 @@ class CallyApp extends StatefulWidget {
 
 class _CallyAppState extends State<CallyApp> {
   late AppLinks _appLinks;
-  // 1. Создаем глобальный ключ для навигации
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   @override
@@ -60,7 +59,6 @@ class _CallyAppState extends State<CallyApp> {
 
           debugPrint("✅ Токен декодирован, перехожу на Home...");
 
-          // 2. Используем ключ вместо контекста для навигации
           _navigatorKey.currentState?.pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (context) => HomeScreen(userName: userEmail),
@@ -77,7 +75,6 @@ class _CallyAppState extends State<CallyApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      // 3. ПРИВЯЗЫВАЕМ КЛЮЧ ТУТ
       navigatorKey: _navigatorKey,
       title: 'Cally',
       debugShowCheckedModeBanner: false,

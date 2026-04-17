@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animated_orbs.dart';
-import '../widgets/glass_panel.dart';
+import '../screens/home_screen.dart';
 import 'login_screen.dart';
 
 // ─────────────────────────── Chats list ───────────────────────────
@@ -44,6 +44,10 @@ class _ChatsScreenState extends State<ChatsScreen>
     setState(() => _isLoading = true);
     try {
       _userId = await ApiService.getUserId();
+      if (_userId == null) {
+        _logout();
+        return;
+      }
       _userName = await ApiService.getUserName();
 
       if (_userId == null) {
@@ -72,15 +76,29 @@ class _ChatsScreenState extends State<ChatsScreen>
           try {
             if (_userId == null) return;
 
-            await ApiService.createChat(
+            final newChat = await ApiService.createChat(
               title: title,
               circumstances: 'ACTIVE',
               userId: _userId!,
             );
 
-            _loadChats();
+            await _loadChats();
+
+            if (!mounted) return;
+
+            final chatId = newChat['id'] as String;
+
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (_) => HomeScreen(
+                  userName: _userName ?? '',
+                  initialChatId: chatId,
+                ),
+              ),
+            );
           } catch (e) {
-            print(e);
+            debugPrint('Create chat error: $e');
           }
         },
       ),
@@ -281,7 +299,6 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     HapticFeedback.lightImpact();
     _textController.clear();
 
-    // Оптимистично добавляем сообщение пользователя
     setState(() {
       _isSending = true;
       _messages.add({
@@ -294,13 +311,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     _scrollToBottom();
 
     try {
-      // Ждём ответа от Gemini
       final reply = await ApiService.sendMessage(
         chatId: widget.chatId,
         message: text,
       );
-
-      // Перезагружаем сообщения чтобы получить ответ ассистента
       await Future.delayed(const Duration(milliseconds: 500));
       await _loadMessages();
     } catch (e) {

@@ -3,17 +3,18 @@ import '../theme/app_theme.dart';
 import '../widgets/glass_panel.dart';
 
 class ChatHistoryDrawer extends StatelessWidget {
-  const ChatHistoryDrawer({super.key});
+  final List<Map<String, dynamic>> chats;
+  final VoidCallback onNewChat;
+  final Function(String chatId) onOpenChat;
+  final VoidCallback onLogout;
+  const ChatHistoryDrawer({
+    super.key,
+    required this.chats,
+    required this.onNewChat,
+    required this.onOpenChat,
+    required this.onLogout,
+  });
 
-  // Mock data
-  static final List<Map<String, String>> _history = [
-    {'title': 'Встреча с командой', 'preview': 'Создай встречу в пятницу...', 'time': 'Сегодня'},
-    {'title': 'Напоминание о звонке', 'preview': 'Напомни позвонить Кате в...', 'time': 'Вчера'},
-    {'title': 'День рождения Сергея', 'preview': 'Добавь событие 15 апреля...', 'time': '2 дня назад'},
-    {'title': 'Планы на неделю', 'preview': 'Покажи расписание на...', 'time': '3 дня назад'},
-    {'title': 'Созвон с клиентом', 'preview': 'Создай встречу с Андреем...', 'time': 'Пн'},
-    {'title': 'Напоминание о задаче', 'preview': 'Напомни про отчёт в...', 'time': 'Вс'},
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +48,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                     ),
                     const Spacer(),
                     GestureDetector(
-                      onTap: () => Navigator.pop(context),
+                      onTap: () => onNewChat,
                       child: Container(
                         width: 32,
                         height: 32,
@@ -121,10 +122,14 @@ class ChatHistoryDrawer extends StatelessWidget {
               Expanded(
                 child: ListView.builder(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: _history.length,
+                  itemCount: chats.length,
                   itemBuilder: (_, i) => _HistoryItem(
-                    data: _history[i],
-                    onTap: () => Navigator.pop(context),
+                    data: {
+                      'title': chats[i]['title'] ?? 'Чат',
+                      'preview': '',
+                      'time': '',
+                    },
+                    onTap: () => onOpenChat(chats[i]['id']),
                   ),
                 ),
               ),

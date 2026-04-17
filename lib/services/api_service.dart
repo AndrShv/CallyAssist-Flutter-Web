@@ -109,6 +109,10 @@ class ApiService {
   // ── CHATS (8082) ─────────────────────────────────────────────
 
   static Future<List<dynamic>> getAllChats(String userId) async {
+    if (userId.isEmpty) {
+      throw Exception("userId is empty");
+    }
+
     final r = await _chatDio.get('/api/chat/user/$userId/all');
     return r.data as List<dynamic>;
   }
@@ -174,15 +178,28 @@ class ApiService {
   }
 
   static Future<void> saveUser(Map<String, dynamic> user) async {
-    await _storage.write(key: 'user_id', value: user['id']?.toString() ?? '');
+    if (user['id'] == null) {
+      throw Exception("User ID is null — backend bug");
+    }
+
+    await _storage.write(key: 'user_id', value: user['id'].toString());
     await _storage.write(key: 'user_name', value: user['username'] ?? '');
     await _storage.write(key: 'user_email', value: user['email'] ?? '');
   }
 
   static Future<String?> getToken() => _storage.read(key: 'jwt');
 
-  static Future<String?> getUserId() => _storage.read(key: 'user_id');
+  static Future<String?> getUserId() async {
+    final id = await _storage.read(key: 'user_id');
 
+    print("🔥 USER_ID FROM STORAGE: $id");
+
+    if (id == null || id.isEmpty || id == 'all') {
+      return null;
+    }
+
+    return id;
+  }
   static Future<String?> getUserName() => _storage.read(key: 'user_name');
 
   static Future<void> logout() async {
