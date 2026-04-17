@@ -15,7 +15,6 @@ class HomeScreen extends StatefulWidget {
   final String? userPhotoUrl;
   final String? initialChatId;
 
-
   const HomeScreen({
     super.key,
     required this.userName,
@@ -78,13 +77,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final chats = await ApiService.getAllChats(userId);
 
       setState(() {
-        _chats =
-            chats.map((c) => Map<String, dynamic>.from(c as Map)).toList();
+        _chats = chats.map((c) => Map<String, dynamic>.from(c as Map)).toList();
       });
     } catch (e) {
       debugPrint('loadChats error: $e');
     }
   }
+
   Future<void> _loadMessagesForChat(String chatId) async {
     try {
       setState(() => _isChatLoading = true);
@@ -95,9 +94,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _messages.clear();
         for (var item in history) {
           _messages.add({
-            'role': item['messageType'] == 'ASSISTANT'
-                ? 'assistant'
-                : 'user',
+            'role': item['messageType'] == 'ASSISTANT' ? 'assistant' : 'user',
             'text': item['message'] ?? '',
             'time': _formatTime(item['createdAt'] as String?),
           });
@@ -237,6 +234,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    print("HOME BUILD");
+
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppTheme.bgDeep,
@@ -244,25 +243,28 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         chats: _chats,
         onNewChat: () async {
           Navigator.pop(context);
+
+          await Future.delayed(const Duration(milliseconds: 200));
+
           final userId = await ApiService.getUserId();
           if (userId == null) return;
+
           final newChat = await ApiService.createChat(
             title: 'Новый чат',
             circumstances: 'ACTIVE',
             userId: userId,
           );
+          print("NEW CHAT RESPONSE: $newChat");
+
           await _loadChats();
 
           final chatId = newChat['id'] as String;
-
           await _loadMessagesForChat(chatId);
         },
-
         onOpenChat: (chatId) async {
           Navigator.pop(context);
           await _loadMessagesForChat(chatId);
         },
-
         onLogout: () async {
           await ApiService.logout();
 
@@ -271,9 +273,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           Navigator.pushAndRemoveUntil(
             context,
             MaterialPageRoute(builder: (_) => const LoginScreen()),
-                (route) => false,
+            (route) => false,
           );
         },
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildTopBar(),
+            const SizedBox(height: 10),
+            Expanded(
+              child: _isVoiceMode ? _buildVoiceView() : _buildChatView(),
+            ),
+            _buildBottomBar(),
+          ],
+        ),
       ),
     );
   }
@@ -285,7 +299,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _TopBarButton(
-            onTap: () => _scaffoldKey.currentState?.openDrawer(),
+            onTap: () {
+              Scaffold.of(context).openDrawer();
+            },
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,

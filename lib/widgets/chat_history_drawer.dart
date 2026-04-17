@@ -48,7 +48,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                     ),
                     const Spacer(),
                     GestureDetector(
-                      onTap: () => onNewChat,
+                      onTap: onNewChat,
                       child: Container(
                         width: 32,
                         height: 32,
