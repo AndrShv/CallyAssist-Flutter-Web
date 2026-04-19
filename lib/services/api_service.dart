@@ -203,6 +203,13 @@ class ApiService {
   static Future<String?> getUserName() => _storage.read(key: 'user_name');
 
   static Future<void> logout() async {
-    await _storage.deleteAll();
+    try {
+      print("Storage: Начало очистки...");
+      await _storage.deleteAll();
+      print("Storage: Очищено успешно");
+    } catch (e) {
+      print("Storage Error: $e");
+      await _storage.delete(key: 'jwt');
+    }
   }
 }

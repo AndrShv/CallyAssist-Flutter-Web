@@ -405,6 +405,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               userName: widget.userName,
               userPhotoUrl: widget.userPhotoUrl,
               onClose: () => setState(() => _isProfileMenuOpen = false),
+              onLogout: () async {
+                await ApiService.logout();
+                if (!mounted) return;
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      (route) => false,
+                );
+              },
             ),
         ],
       ),

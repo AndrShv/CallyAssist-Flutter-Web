@@ -7,12 +7,14 @@ class ProfileMenu extends StatefulWidget {
   final String userName;
   final String? userPhotoUrl;
   final VoidCallback onClose;
+  final VoidCallback onLogout;
 
   const ProfileMenu({
     super.key,
     required this.userName,
     required this.userPhotoUrl,
     required this.onClose,
+    required this.onLogout,
   });
 
   @override
@@ -276,7 +278,7 @@ class _ProfileMenuState extends State<ProfileMenu>
             icon: Icons.logout_rounded,
             label: 'Выйти',
             color: const Color(0xFFEC4899),
-            onTap: () {},
+            onTap: widget.onLogout,
           ),
           const SizedBox(height: 8),
         ],

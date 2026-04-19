@@ -104,6 +104,7 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
 
   // МЕТОД: Обработка успешного получения токена через Google
   Future<void> _handleSuccessOAuth(String token) async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
 
     try {

@@ -120,9 +120,10 @@ class _ChatsScreenState extends State<ChatsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
+      resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
-          const AnimatedOrbs(),
+          const IgnorePointer(child: AnimatedOrbs()),
           SafeArea(
             child: Column(
               children: [
@@ -164,19 +165,23 @@ class _ChatsScreenState extends State<ChatsScreen>
                         ),
                       ),
                       const SizedBox(width: 10),
-                      // Logout
                       GestureDetector(
                         onTap: _logout,
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            color: const Color(0x0FFFFFFF),
-                            border: Border.all(color: AppTheme.glassBorder),
+                        behavior: HitTestBehavior.opaque,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: Container(
+                            width: 44,
+                            height: 44,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              color: const Color(0x0FFFFFFF),
+                              border: Border.all(color: AppTheme.glassBorder),
+                            ),
+                            child: const Icon(Icons.logout_rounded,
+                                color: AppTheme.textSecondary, size: 18),
                           ),
-                          child: const Icon(Icons.logout_rounded,
-                              color: AppTheme.textSecondary, size: 16),
                         ),
                       ),
                     ],
@@ -347,9 +352,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.bgDeep,
+      resizeToAvoidBottomInset: true,
       body: Stack(
         children: [
-          const AnimatedOrbs(),
+          const IgnorePointer(child: AnimatedOrbs()),
           SafeArea(
             child: Column(
               children: [
