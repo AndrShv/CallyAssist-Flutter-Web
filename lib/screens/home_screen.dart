@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
@@ -30,140 +31,235 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool _isVoiceMode = true;
   bool _isProfileMenuOpen = false;
   bool _isListening = false;
+
+  // ── Чат состояние ──────────────────────────────────────────────
   String? _activeChatId;
+  String? _activeChatTitle;
   bool _isChatLoading = false;
+  bool _isSending = false;
+  List<Map<String, dynamic>> _messages = [];
+  List<Map<String, dynamic>> _chats = [];
+
+  // Polling — ждём ответа ассистента
+  Timer? _pollTimer;
+  int _pollAttempts = 0;
+  static const int _maxPollAttempts = 12; // 12 * 2.5s = 30 секунд максимум
+  int _lastMessageCount = 0;
+
   final TextEditingController _textController = TextEditingController();
   final FocusNode _textFocus = FocusNode();
+  final ScrollController _scrollController = ScrollController();
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   late AnimationController _pulseController;
   late AnimationController _charController;
   late Animation<double> _pulse;
   late Animation<double> _charFloat;
-  List<Map<String, dynamic>> _chats = [];
-  final List<Map<String, dynamic>> _messages = [];
 
   @override
   void initState() {
     super.initState();
+
     _activeChatId = widget.initialChatId;
-    _pulseController =
-        AnimationController(duration: const Duration(seconds: 2), vsync: this)
-          ..repeat();
+
+    _pulseController = AnimationController(
+        duration: const Duration(seconds: 2), vsync: this)
+      ..repeat();
     _pulse = Tween<double>(begin: 1.0, end: 1.3).animate(
         CurvedAnimation(parent: _pulseController, curve: Curves.easeOut));
-    _charController =
-        AnimationController(duration: const Duration(seconds: 3), vsync: this)
-          ..repeat(reverse: true);
+
+    _charController = AnimationController(
+        duration: const Duration(seconds: 3), vsync: this)
+      ..repeat(reverse: true);
     _charFloat = Tween<double>(begin: -8, end: 8).animate(
         CurvedAnimation(parent: _charController, curve: Curves.easeInOut));
+
     _loadChats();
+    if (_activeChatId != null) {
+      _loadMessagesForChat(_activeChatId!);
+    }
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _pulseController.dispose();
     _charController.dispose();
     _textController.dispose();
     _textFocus.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
+  // ── Загрузка чатов ─────────────────────────────────────────────
+
   Future<void> _loadChats() async {
+    try {
+      final userId = await ApiService.getUserId();
+      if (userId == null) return;
+      final chats = await ApiService.getAllChats(userId);
+      if (mounted) {
+        setState(() {
+          _chats =
+              chats.map((c) => Map<String, dynamic>.from(c as Map)).toList();
+        });
+      }
+    } catch (e) {
+      debugPrint('loadChats error: $e');
+    }
+  }
+
+  // ── Загрузка сообщений ─────────────────────────────────────────
+
+  Future<void> _loadMessagesForChat(String chatId,
+      {bool silent = false}) async {
+    if (!silent) setState(() => _isChatLoading = true);
+    try {
+      final msgs = await ApiService.getMessages(chatId);
+      if (mounted) {
+        setState(() {
+          _messages =
+              msgs.map((m) => Map<String, dynamic>.from(m as Map)).toList();
+          _activeChatId = chatId;
+          _isChatLoading = false;
+        });
+        _scrollToBottom();
+      }
+    } catch (e) {
+      debugPrint('loadMessages error: $e');
+      if (mounted) setState(() => _isChatLoading = false);
+    }
+  }
+
+  // ── Создать новый чат ─────────────────────────────────────────
+
+  Future<void> _createNewChat() async {
+    final userId = await ApiService.getUserId();
+    if (userId == null) return;
+
+    setState(() => _isChatLoading = true);
+    try {
+      final now = DateTime.now();
+      final title =
+          'Чат ${now.day.toString().padLeft(2, '0')}.${now.month.toString().padLeft(2, '0')} ${now.hour}:${now.minute.toString().padLeft(2, '0')}';
+
+      final newChat = await ApiService.createChat(
+        title: title,
+        circumstances: 'ACTIVE',
+        userId: userId,
+      );
+
+      final chatId = newChat['id'] as String;
+
+      await _loadChats();
+
+      if (mounted) {
+        setState(() {
+          _activeChatId = chatId;
+          _activeChatTitle = title;
+          _messages = [];
+          _isChatLoading = false;
+          _isVoiceMode = false; // переключаемся в текстовый режим
+        });
+        _textFocus.requestFocus();
+      }
+    } catch (e) {
+      debugPrint('createNewChat error: $e');
+      if (mounted) setState(() => _isChatLoading = false);
+    }
+  }
+
+  // ── Переключиться на чат ────────────────────────────────────────
+
+  Future<void> _switchToChat(String chatId) async {
+    if (_activeChatId == chatId) return;
+    _pollTimer?.cancel();
+    setState(() {
+      _isVoiceMode = false;
+      _isSending = false;
+    });
+    await _loadMessagesForChat(chatId);
+    _updateChatTitle(chatId);
+  }
+
+  void _updateChatTitle(String chatId) {
+    final chat = _chats.firstWhere(
+      (c) => c['id'] == chatId,
+      orElse: () => {},
+    );
+    if (chat.isNotEmpty) {
+      setState(() => _activeChatTitle = chat['title'] as String?);
+    }
+  }
+
+  // ── Убедиться что есть активный чат (без создания нового) ──────
+
+  Future<void> _ensureActiveChat() async {
+    if (_activeChatId != null) return;
+
+    setState(() => _isChatLoading = true);
     try {
       final userId = await ApiService.getUserId();
       if (userId == null) return;
 
       final chats = await ApiService.getAllChats(userId);
 
-      setState(() {
-        _chats = chats.map((c) => Map<String, dynamic>.from(c as Map)).toList();
-      });
+      if (chats.isNotEmpty) {
+        // Берём самый свежий чат
+        final latest = Map<String, dynamic>.from(chats.last as Map);
+        final chatId = latest['id'] as String;
+        await _loadMessagesForChat(chatId);
+        _updateChatTitle(chatId);
+      } else {
+        // Нет чатов — создаём
+        await _createNewChat();
+      }
     } catch (e) {
-      debugPrint('loadChats error: $e');
-    }
-  }
-
-  Future<void> _loadMessagesForChat(String chatId) async {
-    try {
-      setState(() => _isChatLoading = true);
-
-      final history = await ApiService.getMessages(chatId);
-
-      setState(() {
-        _messages.clear();
-        for (var item in history) {
-          _messages.add({
-            'role': item['messageType'] == 'ASSISTANT' ? 'assistant' : 'user',
-            'text': item['message'] ?? '',
-            'time': _formatTime(item['createdAt'] as String?),
-          });
-        }
-        _activeChatId = chatId;
-      });
-    } catch (e) {
-      debugPrint('loadMessages error: $e');
+      debugPrint('ensureActiveChat error: $e');
     } finally {
-      setState(() => _isChatLoading = false);
+      if (mounted) setState(() => _isChatLoading = false);
     }
   }
 
-  void _toggleVoice() {
-    setState(() => _isListening = !_isListening);
-    HapticFeedback.mediumImpact();
-  }
+  // ── Отправка сообщения ─────────────────────────────────────────
 
   Future<void> _sendMessage(String text) async {
-    if (text.trim().isEmpty) return;
-    if (_activeChatId == null) {
-      await _ensureActiveChat();
-    }
+    if (text.trim().isEmpty || _isSending) return;
+    if (_activeChatId == null) await _ensureActiveChat();
+    if (_activeChatId == null) return;
 
-    if (_activeChatId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Чат не создан")),
-      );
-      return;
-    }
     HapticFeedback.lightImpact();
+    _textController.clear();
 
+    // Оптимистично показываем сообщение юзера
     setState(() {
-      _messages.add({'role': 'user', 'text': text, 'time': _currentTime()});
-      _textController.clear();
+      _isSending = true;
+      _messages.add({
+        'message': text,
+        'messageType': 'COMMAND',
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      _lastMessageCount = _messages.length;
     });
+    _scrollToBottom();
 
     try {
-      if (_activeChatId == null) {
-        await _ensureActiveChat();
-      }
-
-      if (_activeChatId == null) {
-        throw Exception("Chat not created");
-      }
-
       await ApiService.sendMessage(
         chatId: _activeChatId!,
         message: text,
       );
-
-      await Future.delayed(const Duration(seconds: 2));
-
-      final updatedHistory = await ApiService.getMessages(_activeChatId!);
-
-      if (mounted && updatedHistory.isNotEmpty) {
-        setState(() {
-          _messages.clear();
-          for (var item in updatedHistory) {
-            _messages.add({
-              'role': item['messageType'] == 'ASSISTANT' ? 'assistant' : 'user',
-              'text': item['message'] ?? '',
-              'time': _formatTime(item['createdAt'] as String?),
-            });
-          }
-        });
-      }
+      // Запускаем polling — ждём ответ ассистента
+      _startPolling();
     } catch (e) {
       if (mounted) {
+        setState(() {
+          _isSending = false;
+          _messages.add({
+            'message': 'Ошибка отправки. Попробуй снова.',
+            'messageType': 'ASSISTANT',
+            'createdAt': DateTime.now().toIso8601String(),
+          });
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Ошибка: $e'), backgroundColor: Colors.red),
         );
@@ -171,50 +267,67 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _ensureActiveChat() async {
-    if (_activeChatId != null) return;
+  // ── Polling: ждём ответ от Gemini ──────────────────────────────
 
-    setState(() => _isChatLoading = true);
+  void _startPolling() {
+    _pollAttempts = 0;
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) async {
+      await _pollForAssistantReply();
+    });
+  }
+
+  Future<void> _pollForAssistantReply() async {
+    _pollAttempts++;
+
+    if (_pollAttempts > _maxPollAttempts) {
+      _stopPolling();
+      if (mounted) setState(() => _isSending = false);
+      return;
+    }
 
     try {
-      final userId = await ApiService.getUserId();
-      if (userId == null) {
-        debugPrint("❌ USER ID NULL — нельзя создать чат");
-        return;
-      }
-      final chats = await ApiService.getAllChats(userId);
+      final msgs = await ApiService.getMessages(_activeChatId!);
 
-      if (chats.isNotEmpty) {
-        final latest = Map<String, dynamic>.from(chats.last as Map);
-        _activeChatId = latest['id'] as String;
+      // Проверяем появился ли новый ответ ассистента
+      final newMessages =
+          msgs.map((m) => Map<String, dynamic>.from(m as Map)).toList();
 
-        final history = await ApiService.getMessages(_activeChatId!);
-        if (mounted && history.isNotEmpty) {
+      final hasNewAssistantMsg = newMessages.length > _lastMessageCount &&
+          newMessages.last['messageType'] == 'ASSISTANT';
+
+      if (hasNewAssistantMsg) {
+        _stopPolling();
+        if (mounted) {
           setState(() {
-            _messages.clear();
-            for (var item in history) {
-              _messages.add({
-                'role':
-                    item['messageType'] == 'ASSISTANT' ? 'assistant' : 'user',
-                'text': item['message'] ?? '',
-                'time': _formatTime(item['createdAt'] as String?),
-              });
-            }
+            _messages = newMessages;
+            _isSending = false;
           });
+          _scrollToBottom();
         }
-      } else {
-        final newChat = await ApiService.createChat(
-          title: 'Чат ${DateTime.now().day}.${DateTime.now().month}',
-          circumstances: 'ACTIVE',
-          userId: userId,
-        );
-        _activeChatId = newChat['id'] as String;
       }
     } catch (e) {
-      debugPrint('Error ensuring active chat: $e');
-    } finally {
-      if (mounted) setState(() => _isChatLoading = false);
+      debugPrint('Poll error: $e');
     }
+  }
+
+  void _stopPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  // ── Helpers ────────────────────────────────────────────────────
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   String _formatTime(String? isoTime) {
@@ -232,44 +345,40 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
   }
 
+  String _getGreeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'ДОБРОЕ УТРО';
+    if (h < 18) return 'ДОБРЫЙ ДЕНЬ';
+    return 'ДОБРЫЙ ВЕЧЕР';
+  }
+
+  void _toggleVoice() {
+    setState(() => _isListening = !_isListening);
+    HapticFeedback.mediumImpact();
+  }
+
+  // ── Build ──────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    print("HOME BUILD");
-
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: AppTheme.bgDeep,
       drawer: ChatHistoryDrawer(
         chats: _chats,
+        activeChatId: _activeChatId,
         onNewChat: () async {
           Navigator.pop(context);
-
           await Future.delayed(const Duration(milliseconds: 200));
-
-          final userId = await ApiService.getUserId();
-          if (userId == null) return;
-
-          final newChat = await ApiService.createChat(
-            title: 'Новый чат',
-            circumstances: 'ACTIVE',
-            userId: userId,
-          );
-          print("NEW CHAT RESPONSE: $newChat");
-
-          await _loadChats();
-
-          final chatId = newChat['id'] as String;
-          await _loadMessagesForChat(chatId);
+          await _createNewChat();
         },
         onOpenChat: (chatId) async {
           Navigator.pop(context);
-          await _loadMessagesForChat(chatId);
+          await _switchToChat(chatId);
         },
         onLogout: () async {
           await ApiService.logout();
-
           if (!mounted) return;
-
           Navigator.pushAndRemoveUntil(
             context,
             MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -277,20 +386,32 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           );
         },
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(),
-            const SizedBox(height: 10),
-            Expanded(
-              child: _isVoiceMode ? _buildVoiceView() : _buildChatView(),
+      body: Stack(
+        children: [
+          const AnimatedOrbs(),
+          SafeArea(
+            child: Column(
+              children: [
+                _buildTopBar(),
+                Expanded(
+                    child:
+                        _isVoiceMode ? _buildVoiceView() : _buildChatView()),
+                _buildBottomBar(),
+              ],
             ),
-            _buildBottomBar(),
-          ],
-        ),
+          ),
+          if (_isProfileMenuOpen)
+            ProfileMenu(
+              userName: widget.userName,
+              userPhotoUrl: widget.userPhotoUrl,
+              onClose: () => setState(() => _isProfileMenuOpen = false),
+            ),
+        ],
       ),
     );
   }
+
+  // ── Top bar ────────────────────────────────────────────────────
 
   Widget _buildTopBar() {
     return Padding(
@@ -299,9 +420,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           _TopBarButton(
-            onTap: () {
-              Scaffold.of(context).openDrawer();
-            },
+            onTap: () => _scaffoldKey.currentState?.openDrawer(),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -315,25 +434,38 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ],
             ),
           ),
-          const Text('Cally',
-              style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textPrimary,
-                  letterSpacing: -0.3)),
+
+          // Название активного чата или "Cally"
+          Expanded(
+            child: Center(
+              child: Text(
+                (!_isVoiceMode && _activeChatTitle != null)
+                    ? _activeChatTitle!
+                    : 'Cally',
+                style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                    letterSpacing: -0.3),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+
           Row(
             children: [
-              // Chats icon
               _TopBarButton(
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ChatsScreen()),
-                ),
+                onTap: () async {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ChatsScreen()),
+                  );
+                  _loadChats();
+                },
                 child: const Icon(Icons.chat_bubble_outline_rounded,
                     size: 16, color: AppTheme.textSecondary),
               ),
               const SizedBox(width: 8),
-              // Profile
               GestureDetector(
                 onTap: () {
                   setState(() => _isProfileMenuOpen = true);
@@ -347,8 +479,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     gradient: widget.userPhotoUrl == null
                         ? AppTheme.brandGradient
                         : null,
-                    border:
-                        Border.all(color: AppTheme.glassBorderMid, width: 1.5),
+                    border: Border.all(
+                        color: AppTheme.glassBorderMid, width: 1.5),
                   ),
                   child: Center(
                     child: Text(
@@ -369,6 +501,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ),
     );
   }
+
+  // ── Voice view ─────────────────────────────────────────────────
 
   Widget _buildVoiceView() {
     return Column(
@@ -397,8 +531,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         const SizedBox(height: 20),
         AnimatedBuilder(
           animation: _charFloat,
-          builder: (_, child) => Transform.translate(
-              offset: Offset(0, _charFloat.value), child: child),
+          builder: (_, child) =>
+              Transform.translate(offset: Offset(0, _charFloat.value), child: child),
           child: const CallyCharacter(size: 200),
         ),
         const SizedBox(height: 20),
@@ -408,7 +542,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ? _buildListeningWave()
               : const Text('Скажи "Hey Cally"',
                   key: ValueKey('hint'),
-                  style: TextStyle(fontSize: 13, color: AppTheme.textTertiary)),
+                  style: TextStyle(
+                      fontSize: 13, color: AppTheme.textTertiary)),
         ),
         const Spacer(),
         Padding(
@@ -472,8 +607,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     height: 70,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border:
-                          Border.all(color: AppTheme.purple.withOpacity(0.3)),
+                      border: Border.all(
+                          color: AppTheme.purple.withOpacity(0.3)),
                     ),
                   ),
                 ),
@@ -486,7 +621,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 gradient: AppTheme.brandGradient,
                 boxShadow: [
                   BoxShadow(
-                      color: AppTheme.purple.withOpacity(0.5), blurRadius: 24)
+                      color: AppTheme.purple.withOpacity(0.5),
+                      blurRadius: 24)
                 ],
               ),
               child: Icon(
@@ -539,7 +675,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     Expanded(
                         child: Text(t['text'] as String,
                             style: const TextStyle(
-                                fontSize: 13, color: AppTheme.textSecondary))),
+                                fontSize: 13,
+                                color: AppTheme.textSecondary))),
                     Text(t['time'] as String,
                         style: const TextStyle(
                             fontSize: 11, color: AppTheme.textHint)),
@@ -551,6 +688,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  // ── Chat view ──────────────────────────────────────────────────
+
   Widget _buildChatView() {
     if (_isChatLoading) {
       return const Center(
@@ -558,102 +697,101 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             color: AppTheme.purpleLight, strokeWidth: 2),
       );
     }
+
     return Column(
       children: [
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            itemCount: _messages.length,
-            itemBuilder: (_, i) => _buildMessage(_messages[i]),
-          ),
+          child: _messages.isEmpty
+              ? const _EmptyMessages()
+              : ListView.builder(
+                  controller: _scrollController,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  itemCount: _messages.length + (_isSending ? 1 : 0),
+                  itemBuilder: (_, i) {
+                    // Последний элемент — typing indicator
+                    if (_isSending && i == _messages.length) {
+                      return const _TypingIndicator();
+                    }
+                    final msg = _messages[i];
+                    final isUser = msg['messageType'] == 'COMMAND';
+                    return _MessageBubble(
+                      message: msg['message'] as String? ?? '',
+                      isUser: isUser,
+                      time: _formatTime(msg['createdAt'] as String?),
+                    );
+                  },
+                ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: _buildTextInput(),
-        ),
+        _buildTextInput(),
       ],
     );
   }
 
-  Widget _buildMessage(Map<String, dynamic> msg) {
-    final isUser = msg['role'] == 'user';
+  Widget _buildTextInput() {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        mainAxisAlignment:
-            isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        children: [
-          if (!isUser) ...[
-            const SizedBox(
-                width: 28, height: 28, child: CallyCharacter(size: 28)),
-            const SizedBox(width: 8),
-          ],
-          Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                gradient: isUser ? AppTheme.brandGradient : null,
-                color: isUser ? null : AppTheme.glassWhite,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(isUser ? 18 : 4),
-                  bottomRight: Radius.circular(isUser ? 4 : 18),
+      padding: EdgeInsets.fromLTRB(
+          14, 8, 14, MediaQuery.of(context).viewInsets.bottom + 14),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          color: const Color(0x0DFFFFFF),
+          border: Border.all(color: AppTheme.glassBorder, width: 0.5),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _textController,
+                focusNode: _textFocus,
+                enabled: !_isSending,
+                style: const TextStyle(
+                    fontSize: 15, color: AppTheme.textPrimary),
+                decoration: InputDecoration(
+                  hintText: _isSending ? 'Cally отвечает...' : 'Написать Cally...',
+                  hintStyle: const TextStyle(
+                      color: AppTheme.textHint, fontSize: 15),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 12),
                 ),
-                border: isUser
-                    ? null
-                    : Border.all(color: AppTheme.glassBorder, width: 0.5),
+                onSubmitted: _isSending ? null : (_) => _sendMessage(_textController.text),
+                maxLines: null,
               ),
-              child: Text(msg['text'] as String,
-                  style: TextStyle(
-                      fontSize: 14,
-                      height: 1.4,
-                      color: isUser ? Colors.white : AppTheme.textSecondary)),
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onTap: _isSending
+                    ? null
+                    : () => _sendMessage(_textController.text),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: _isSending ? null : AppTheme.brandGradient,
+                    color: _isSending ? const Color(0x20FFFFFF) : null,
+                  ),
+                  child: _isSending
+                      ? const Padding(
+                          padding: EdgeInsets.all(10),
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: AppTheme.purpleLight),
+                        )
+                      : const Icon(Icons.arrow_upward_rounded,
+                          color: Colors.white, size: 18),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildTextInput() {
-    return GlassPanel(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _textController,
-              focusNode: _textFocus,
-              style: const TextStyle(fontSize: 15, color: AppTheme.textPrimary),
-              decoration: const InputDecoration(
-                hintText: 'Напиши что-нибудь...',
-                hintStyle: TextStyle(color: AppTheme.textHint, fontSize: 15),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-              onSubmitted: _sendMessage,
-            ),
-          ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: () => _sendMessage(_textController.text),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: AppTheme.brandGradient,
-              ),
-              child: const Icon(Icons.arrow_upward_rounded,
-                  color: Colors.white, size: 18),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  // ── Bottom bar ─────────────────────────────────────────────────
 
   Widget _buildBottomBar() {
     return Container(
@@ -667,10 +805,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         mainAxisSize: MainAxisSize.min,
         children: [
           _ModeTab(
-              label: 'Голос',
-              icon: Icons.mic_none_rounded,
-              selected: _isVoiceMode,
-              onTap: () => setState(() => _isVoiceMode = true)),
+            label: 'Голос',
+            icon: Icons.mic_none_rounded,
+            selected: _isVoiceMode,
+            onTap: () {
+              _stopPolling();
+              setState(() => _isVoiceMode = true);
+            },
+          ),
           _ModeTab(
             label: 'Текст',
             icon: Icons.chat_bubble_outline_rounded,
@@ -688,28 +830,201 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ),
     );
   }
+}
 
-  String _getGreeting() {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'ДОБРОЕ УТРО';
-    if (h < 18) return 'ДОБРЫЙ ДЕНЬ';
-    return 'ДОБРЫЙ ВЕЧЕР';
+// ─────────────────────────── Widgets ───────────────────────────
+
+class _TypingIndicator extends StatefulWidget {
+  const _TypingIndicator();
+  @override
+  State<_TypingIndicator> createState() => _TypingIndicatorState();
+}
+
+class _TypingIndicatorState extends State<_TypingIndicator>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        duration: const Duration(milliseconds: 1200), vsync: this)
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Container(
+            width: 28, height: 28,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle, gradient: AppTheme.brandGradient),
+            alignment: Alignment.center,
+            child: const Text('C',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0x0DFFFFFF),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(18),
+                topRight: Radius.circular(18),
+                bottomRight: Radius.circular(18),
+                bottomLeft: Radius.circular(4),
+              ),
+              border: Border.all(color: AppTheme.glassBorder, width: 0.5),
+            ),
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, __) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(3, (i) {
+                  final delay = i / 3;
+                  final t = (_ctrl.value - delay).clamp(0.0, 1.0);
+                  final opacity = (0.3 + 0.7 * (t < 0.5 ? t * 2 : (1 - t) * 2)).clamp(0.3, 1.0);
+                  return Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    width: 6, height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppTheme.purpleLight.withOpacity(opacity),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  final String message;
+  final bool isUser;
+  final String time;
+
+  const _MessageBubble({
+    required this.message,
+    required this.isUser,
+    required this.time,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        mainAxisAlignment:
+            isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!isUser) ...[
+            Container(
+              width: 28, height: 28,
+              decoration: BoxDecoration(
+                  shape: BoxShape.circle, gradient: AppTheme.brandGradient),
+              alignment: Alignment.center,
+              child: const Text('C',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w700,
+                      color: Colors.white)),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Column(
+              crossAxisAlignment:
+                  isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    gradient: isUser ? AppTheme.brandGradient : null,
+                    color: isUser ? null : const Color(0x0DFFFFFF),
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(18),
+                      topRight: const Radius.circular(18),
+                      bottomLeft: Radius.circular(isUser ? 18 : 4),
+                      bottomRight: Radius.circular(isUser ? 4 : 18),
+                    ),
+                    border: isUser
+                        ? null
+                        : Border.all(
+                            color: AppTheme.glassBorder, width: 0.5),
+                  ),
+                  child: Text(message,
+                      style: TextStyle(
+                          fontSize: 14,
+                          height: 1.4,
+                          color: isUser
+                              ? Colors.white
+                              : AppTheme.textSecondary)),
+                ),
+                if (time.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(time,
+                        style: const TextStyle(
+                            fontSize: 10, color: AppTheme.textHint)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyMessages extends StatelessWidget {
+  const _EmptyMessages();
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('👋', style: TextStyle(fontSize: 48)),
+          SizedBox(height: 12),
+          Text('Привет! Я Cally',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary)),
+          SizedBox(height: 6),
+          Text('Напиши мне что-нибудь',
+              style: TextStyle(fontSize: 14, color: AppTheme.textTertiary)),
+        ],
+      ),
+    );
   }
 }
 
 class _TopBarButton extends StatelessWidget {
   final Widget child;
   final VoidCallback onTap;
-
   const _TopBarButton({required this.child, required this.onTap});
-
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 36,
-        height: 36,
+        width: 36, height: 36,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(10),
           color: AppTheme.glassWhite,
@@ -724,14 +1039,11 @@ class _TopBarButton extends StatelessWidget {
 
 class _HLine extends StatelessWidget {
   final double width;
-
   const _HLine({required this.width});
-
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: width,
-      height: 1.5,
+      width: width, height: 1.5,
       decoration: BoxDecoration(
         color: AppTheme.textSecondary,
         borderRadius: BorderRadius.circular(2),
@@ -745,13 +1057,8 @@ class _ModeTab extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final VoidCallback onTap;
-
-  const _ModeTab(
-      {required this.label,
-      required this.icon,
-      required this.selected,
-      required this.onTap});
-
+  const _ModeTab({required this.label, required this.icon,
+      required this.selected, required this.onTap});
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -766,14 +1073,11 @@ class _ModeTab extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon,
-                size: 16,
+            Icon(icon, size: 16,
                 color: selected ? Colors.white : AppTheme.textTertiary),
             const SizedBox(width: 6),
             Text(label,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500,
                     color: selected ? Colors.white : AppTheme.textTertiary)),
           ],
         ),

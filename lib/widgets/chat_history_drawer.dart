@@ -1,20 +1,21 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import '../widgets/glass_panel.dart';
 
 class ChatHistoryDrawer extends StatelessWidget {
   final List<Map<String, dynamic>> chats;
+  final String? activeChatId;
   final VoidCallback onNewChat;
   final Function(String chatId) onOpenChat;
   final VoidCallback onLogout;
+
   const ChatHistoryDrawer({
     super.key,
     required this.chats,
+    this.activeChatId,
     required this.onNewChat,
     required this.onOpenChat,
     required this.onLogout,
   });
-
 
   @override
   Widget build(BuildContext context) {
@@ -47,24 +48,18 @@ class ChatHistoryDrawer extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
+                    // Logout button
                     GestureDetector(
-                      onTap: onNewChat,
+                      onTap: onLogout,
                       child: Container(
-                        width: 32,
-                        height: 32,
+                        width: 32, height: 32,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(9),
                           color: AppTheme.glassWhite,
-                          border: Border.all(
-                            color: AppTheme.glassBorder,
-                            width: 0.5,
-                          ),
+                          border: Border.all(color: AppTheme.glassBorder, width: 0.5),
                         ),
-                        child: const Icon(
-                          Icons.close_rounded,
-                          size: 16,
-                          color: AppTheme.textSecondary,
-                        ),
+                        child: const Icon(Icons.logout_rounded,
+                            size: 14, color: AppTheme.textSecondary),
                       ),
                     ),
                   ],
@@ -75,7 +70,7 @@ class ChatHistoryDrawer extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 child: GestureDetector(
-                  onTap: () => Navigator.pop(context),
+                  onTap: onNewChat,
                   child: Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -91,10 +86,9 @@ class ChatHistoryDrawer extends StatelessWidget {
                         Text(
                           'Новый чат',
                           style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: Colors.white,
-                          ),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white),
                         ),
                       ],
                     ),
@@ -102,36 +96,49 @@ class ChatHistoryDrawer extends StatelessWidget {
                 ),
               ),
 
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
 
               // Section label
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 8, 20, 6),
-                child: Text(
-                  'ПОСЛЕДНИЕ',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.textHint,
-                    letterSpacing: 0.8,
-                    fontWeight: FontWeight.w500,
+              if (chats.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 6),
+                  child: Text(
+                    'ЧАТЫ',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: AppTheme.textHint,
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
 
-              // List
+              // Chats list
               Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: chats.length,
-                  itemBuilder: (_, i) => _HistoryItem(
-                    data: {
-                      'title': chats[i]['title'] ?? 'Чат',
-                      'preview': '',
-                      'time': '',
-                    },
-                    onTap: () => onOpenChat(chats[i]['id']),
-                  ),
-                ),
+                child: chats.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Нет чатов',
+                          style: TextStyle(
+                              fontSize: 14, color: AppTheme.textHint),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        itemCount: chats.length,
+                        // Показываем новые чаты сверху
+                        itemBuilder: (_, i) {
+                          final reversed = chats.length - 1 - i;
+                          final chat = chats[reversed];
+                          final chatId = chat['id'] as String? ?? '';
+                          final isActive = chatId == activeChatId;
+                          return _ChatItem(
+                            title: chat['title'] as String? ?? 'Чат',
+                            isActive: isActive,
+                            onTap: () => onOpenChat(chatId),
+                          );
+                        },
+                      ),
               ),
             ],
           ),
@@ -141,16 +148,22 @@ class ChatHistoryDrawer extends StatelessWidget {
   }
 }
 
-class _HistoryItem extends StatefulWidget {
-  final Map<String, String> data;
+class _ChatItem extends StatefulWidget {
+  final String title;
+  final bool isActive;
   final VoidCallback onTap;
-  const _HistoryItem({required this.data, required this.onTap});
+
+  const _ChatItem({
+    required this.title,
+    required this.isActive,
+    required this.onTap,
+  });
 
   @override
-  State<_HistoryItem> createState() => _HistoryItemState();
+  State<_ChatItem> createState() => _ChatItemState();
 }
 
-class _HistoryItemState extends State<_HistoryItem> {
+class _ChatItemState extends State<_ChatItem> {
   bool _pressed = false;
 
   @override
@@ -165,65 +178,68 @@ class _HistoryItemState extends State<_HistoryItem> {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         margin: const EdgeInsets.only(bottom: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
-          color: _pressed
-              ? const Color(0x1AFFFFFF)
-              : const Color(0x00FFFFFF),
+          color: widget.isActive
+              ? const Color(0x1A7C3AED) // активный — фиолетовый фон
+              : _pressed
+                  ? const Color(0x1AFFFFFF)
+                  : Colors.transparent,
+          border: widget.isActive
+              ? Border.all(color: AppTheme.purple.withOpacity(0.4), width: 0.5)
+              : null,
         ),
         child: Row(
           children: [
+            // Иконка чата
             Container(
-              width: 36,
-              height: 36,
+              width: 34, height: 34,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(10),
-                color: AppTheme.glassWhite,
-                border: Border.all(color: AppTheme.glassBorder, width: 0.5),
+                gradient: widget.isActive ? AppTheme.brandGradient : null,
+                color: widget.isActive ? null : AppTheme.glassWhite,
+                border: widget.isActive
+                    ? null
+                    : Border.all(color: AppTheme.glassBorder, width: 0.5),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.chat_bubble_outline_rounded,
-                size: 16,
-                color: AppTheme.purpleLight,
+                size: 15,
+                color: widget.isActive
+                    ? Colors.white
+                    : AppTheme.purpleLight,
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
+
+            // Название
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.data['title']!,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppTheme.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    widget.data['preview']!,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.textHint,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+              child: Text(
+                widget.title,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: widget.isActive
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                  color: widget.isActive
+                      ? AppTheme.textPrimary
+                      : AppTheme.textSecondary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              widget.data['time']!,
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppTheme.textHint,
+
+            // Активная метка
+            if (widget.isActive)
+              Container(
+                width: 6, height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.purpleLight,
+                ),
               ),
-            ),
           ],
         ),
       ),
