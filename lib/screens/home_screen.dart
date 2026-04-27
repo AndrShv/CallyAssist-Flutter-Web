@@ -710,27 +710,29 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     return Column(
       children: [
         Expanded(
-          child: _messages.isEmpty
-              ? const _EmptyMessages()
-              : ListView.builder(
-                  controller: _scrollController,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  itemCount: _messages.length + (_isSending ? 1 : 0),
-                  itemBuilder: (_, i) {
-                    // Последний элемент — typing indicator
-                    if (_isSending && i == _messages.length) {
-                      return const _TypingIndicator();
-                    }
-                    final msg = _messages[i];
-                    final isUser = msg['messageType'] == 'COMMAND';
-                    return _MessageBubble(
-                      message: msg['message'] as String? ?? '',
-                      isUser: isUser,
-                      time: _formatTime(msg['createdAt'] as String?),
-                    );
-                  },
-                ),
+          child: GestureDetector(
+            onTap: () => FocusScope.of(context).unfocus(),
+            child: _messages.isEmpty
+                ? const _EmptyMessages()
+                : ListView.builder(
+              controller: _scrollController,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              itemCount: _messages.length + (_isSending ? 1 : 0),
+              itemBuilder: (_, i) {
+                if (_isSending && i == _messages.length) {
+                  return const _TypingIndicator();
+                }
+                final msg = _messages[i];
+                final isUser = msg['messageType'] == 'COMMAND';
+                return _MessageBubble(
+                  message: msg['message'] as String? ?? '',
+                  isUser: isUser,
+                  time: _formatTime(msg['createdAt'] as String?),
+                );
+              },
+            ),
+          ),
         ),
         _buildTextInput(),
       ],
@@ -739,8 +741,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Widget _buildTextInput() {
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-          14, 8, 14, MediaQuery.of(context).viewInsets.bottom + 14),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
@@ -753,6 +754,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               child: TextField(
                 controller: _textController,
                 focusNode: _textFocus,
+                autofocus: false,
                 enabled: !_isSending,
                 style: const TextStyle(
                     fontSize: 15, color: AppTheme.textPrimary),
@@ -785,12 +787,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   ),
                   child: _isSending
                       ? const Padding(
-                          padding: EdgeInsets.all(10),
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: AppTheme.purpleLight),
-                        )
+                    padding: EdgeInsets.all(10),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppTheme.purpleLight),
+                  )
                       : const Icon(Icons.arrow_upward_rounded,
-                          color: Colors.white, size: 18),
+                      color: Colors.white, size: 18),
                 ),
               ),
             ),
@@ -799,7 +801,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ),
     );
   }
-
   // ── Bottom bar ─────────────────────────────────────────────────
 
   Widget _buildBottomBar() {
@@ -829,10 +830,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             onTap: () async {
               setState(() => _isVoiceMode = false);
               await _ensureActiveChat();
-              Future.delayed(
-                const Duration(milliseconds: 100),
-                () => _textFocus.requestFocus(),
-              );
             },
           ),
         ],

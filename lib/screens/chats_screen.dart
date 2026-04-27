@@ -261,10 +261,11 @@ class ChatDetailScreen extends StatefulWidget {
   @override
   State<ChatDetailScreen> createState() => _ChatDetailScreenState();
 }
-
 class _ChatDetailScreenState extends State<ChatDetailScreen> {
   final _textController = TextEditingController();
   final _scrollController = ScrollController();
+  final _focusNode = FocusNode();
+
   List<Map<String, dynamic>> _messages = [];
   bool _isLoading = true;
   bool _isSending = false;
@@ -273,12 +274,17 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   void initState() {
     super.initState();
     _loadMessages();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _focusNode.unfocus();
+    });
   }
 
   @override
   void dispose() {
     _textController.dispose();
     _scrollController.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -287,8 +293,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     try {
       final msgs = await ApiService.getMessages(widget.chatId);
       setState(() {
-        _messages =
-            msgs.map((m) => Map<String, dynamic>.from(m as Map)).toList();
+        _messages = msgs.map((m) => Map<String, dynamic>.from(m as Map)).toList();
         _isLoading = false;
       });
       _scrollToBottom();
@@ -316,20 +321,15 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     _scrollToBottom();
 
     try {
-      final reply = await ApiService.sendMessage(
-        chatId: widget.chatId,
-        message: text,
-      );
-      await Future.delayed(const Duration(milliseconds: 500));
+      await ApiService.sendMessage(chatId: widget.chatId, message: text);
       await _loadMessages();
     } catch (e) {
       setState(() {
         _messages.add({
-          'message': 'Ошибка отправки сообщения',
+          'message': 'Ошибка отправки',
           'messageType': 'ASSISTANT',
           'createdAt': DateTime.now().toIso8601String(),
         });
-        _isSending = false;
       });
     } finally {
       setState(() => _isSending = false);
@@ -337,15 +337,13 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   @override
@@ -357,152 +355,136 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
         children: [
           const IgnorePointer(child: AnimatedOrbs()),
           SafeArea(
-            child: Column(
-              children: [
-                // Top bar
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            color: const Color(0x0FFFFFFF),
-                            border: Border.all(color: AppTheme.glassBorder),
-                          ),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded,
-                              size: 14, color: AppTheme.textSecondary),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          widget.chatTitle,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textPrimary,
-                            letterSpacing: -0.3,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      // Cally avatar
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: AppTheme.brandGradient,
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text('C',
-                            style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white)),
-                      ),
-                    ],
-                  ),
-                ),
+            child: GestureDetector(
+              onTap: () => FocusScope.of(context).unfocus(),
+              child: Column(
+                children: [
+                  // Top bar
+                  _buildHeader(context),
+                  const SizedBox(height: 12),
 
-                const SizedBox(height: 12),
-
-                // Messages
-                Expanded(
-                  child: _isLoading
-                      ? const Center(
-                          child: CircularProgressIndicator(
-                              color: AppTheme.purpleLight, strokeWidth: 2))
-                      : _messages.isEmpty
-                          ? const _EmptyMessages()
-                          : ListView.builder(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 8),
-                              itemCount: _messages.length,
-                              itemBuilder: (_, i) {
-                                final msg = _messages[i];
-                                final isUser = msg['messageType'] == 'COMMAND';
-                                return _MessageBubble(
-                                  message: msg['message'] as String? ?? '',
-                                  isUser: isUser,
-                                  time:
-                                      _formatTime(msg['createdAt'] as String?),
-                                );
-                              },
-                            ),
-                ),
-
-                // Input bar
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      14, 8, 14, MediaQuery.of(context).viewInsets.bottom + 14),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(24),
-                      color: const Color(0x0DFFFFFF),
-                      border:
-                          Border.all(color: AppTheme.glassBorder, width: 0.5),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _textController,
-                            style: const TextStyle(
-                                fontSize: 15, color: AppTheme.textPrimary),
-                            decoration: const InputDecoration(
-                              hintText: 'Написать Cally...',
-                              hintStyle: TextStyle(
-                                  color: AppTheme.textHint, fontSize: 15),
-                              border: InputBorder.none,
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 12),
-                            ),
-                            onSubmitted: (_) => _sendMessage(),
-                            maxLines: null,
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: GestureDetector(
-                            onTap: _isSending ? null : _sendMessage,
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient:
-                                    _isSending ? null : AppTheme.brandGradient,
-                                color:
-                                    _isSending ? const Color(0x20FFFFFF) : null,
-                              ),
-                              child: _isSending
-                                  ? const Padding(
-                                      padding: EdgeInsets.all(10),
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: AppTheme.purpleLight),
-                                    )
-                                  : const Icon(Icons.arrow_upward_rounded,
-                                      color: Colors.white, size: 18),
-                            ),
-                          ),
-                        ),
-                      ],
+                  // Messages list
+                  Expanded(
+                    child: _isLoading
+                        ? const Center(child: CircularProgressIndicator(color: AppTheme.purpleLight))
+                        : _messages.isEmpty
+                        ? const _EmptyMessages()
+                        : ListView.builder(
+                      controller: _scrollController,
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      itemCount: _messages.length,
+                      itemBuilder: (_, i) {
+                        final msg = _messages[i];
+                        return _MessageBubble(
+                          message: msg['message'] as String? ?? '',
+                          isUser: msg['messageType'] == 'COMMAND',
+                          time: _formatTime(msg['createdAt'] as String?),
+                        );
+                      },
                     ),
                   ),
-                ),
-              ],
+
+                  // Input field
+                  _buildInputBar(context),
+                ],
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Row(
+        children: [
+          GestureDetector(
+            onTap: () => Navigator.pop(context),
+            child: Container(
+              width: 36, height: 36,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                color: const Color(0x0FFFFFFF),
+                border: Border.all(color: AppTheme.glassBorder),
+              ),
+              child: const Icon(Icons.arrow_back_ios_new_rounded, size: 14, color: AppTheme.textSecondary),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(widget.chatTitle,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                overflow: TextOverflow.ellipsis),
+          ),
+          _buildAvatar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAvatar() {
+    return Container(
+      width: 32, height: 32,
+      decoration: BoxDecoration(shape: BoxShape.circle, gradient: AppTheme.brandGradient),
+      alignment: Alignment.center,
+      child: const Text('C', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white)),
+    );
+  }
+
+  Widget _buildInputBar(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          color: const Color(0x0DFFFFFF),
+          border: Border.all(color: AppTheme.glassBorder, width: 0.5),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _textController,
+                focusNode: _focusNode,
+                autofocus: false,
+                style: const TextStyle(fontSize: 15, color: AppTheme.textPrimary),
+                decoration: const InputDecoration(
+                  hintText: 'Написать Cally...',
+                  hintStyle: TextStyle(color: AppTheme.textHint, fontSize: 15),
+                  border: InputBorder.none,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                ),
+                onSubmitted: (_) => _sendMessage(),
+                maxLines: null,
+              ),
+            ),
+            _buildSendButton(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSendButton() {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: _isSending ? null : _sendMessage,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: 36, height: 36,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: _isSending ? null : AppTheme.brandGradient,
+            color: _isSending ? const Color(0x20FFFFFF) : null,
+          ),
+          child: _isSending
+              ? const Padding(padding: EdgeInsets.all(10), child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.purpleLight))
+              : const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 18),
+        ),
       ),
     );
   }
@@ -512,12 +494,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
     try {
       final dt = DateTime.parse(isoTime).toLocal();
       return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    } catch (_) {
-      return '';
-    }
+    } catch (_) { return ''; }
   }
 }
-
 // ─────────────────────────── Widgets ───────────────────────────
 
 class _ChatTile extends StatelessWidget {
