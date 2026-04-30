@@ -2,12 +2,15 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://192.168.3.86:8081';
-  static const String chatBaseUrl = 'http://192.168.3.86:8082';
+  //для локального тестирования
+  //static const String baseUrl = 'http://192.168.3.86:8081';
+  //static const String chatBaseUrl = 'http://192.168.3.86:8082';
+
+  static const String baseUrl = 'https://knox-exopoditic-azalea.ngrok-free.dev';
+  static const String chatBaseUrl = 'https://knox-exopoditic-azalea.ngrok-free.dev';
 
   static const _storage = FlutterSecureStorage();
 
-  // ── MAIN (AUTH) ──────────────────────────────────────────────
   // ── MAIN (AUTH) ──────────────────────────────────────────────
   static final Dio _dio = Dio(BaseOptions(
     baseUrl: baseUrl,
