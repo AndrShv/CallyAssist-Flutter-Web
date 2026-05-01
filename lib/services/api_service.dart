@@ -4,10 +4,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 class ApiService {
   //для локального тестирования
   //static const String baseUrl = 'http://192.168.3.86:8081';
-  //static const String chatBaseUrl = 'http://192.168.3.86:8082';
 
+
+
+  //TODO: sudo nginx -> sudo nginx -s reload(если обновил кфг) -> ngrok start cally-gateway
   static const String baseUrl = 'https://knox-exopoditic-azalea.ngrok-free.dev';
-  static const String chatBaseUrl = 'https://knox-exopoditic-azalea.ngrok-free.dev';
 
   static const _storage = FlutterSecureStorage();
 
@@ -38,7 +39,7 @@ class ApiService {
 
   // ── CHAT DIO (8082) ──────────────────────────────────────────
   static final Dio _chatDio = Dio(BaseOptions(
-    baseUrl: chatBaseUrl,
+    baseUrl: baseUrl,
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 15),
     headers: {
