@@ -1,171 +1,251 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
 import '../theme/app_theme.dart';
 
-class CallyCharacter extends StatelessWidget {
+
+class CallyCharacter extends StatefulWidget {
   final double size;
   const CallyCharacter({super.key, required this.size});
 
   @override
+  State<CallyCharacter> createState() => _CallyCharacterState();
+}
+
+class _CallyCharacterState extends State<CallyCharacter>
+    with TickerProviderStateMixin {
+  late AnimationController _rotate1;
+  late AnimationController _rotate2;
+  late AnimationController _rotate3;
+  late AnimationController _pulse;
+  late AnimationController _blink;
+
+  @override
+  void initState() {
+    super.initState();
+    _rotate1 = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 6),
+    )..repeat();
+
+    _rotate2 = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 9),
+    )..repeat(reverse: false);
+
+    _rotate3 = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 14),
+    )..repeat(reverse: true);
+
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat(reverse: true);
+
+    _blink = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _rotate1.dispose();
+    _rotate2.dispose();
+    _rotate3.dispose();
+    _pulse.dispose();
+    _blink.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size(size, size * 1.3),
-      painter: _CharacterPainter(),
+    final s = widget.size;
+    return SizedBox(
+      width: s,
+      height: s,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([
+          _rotate1, _rotate2, _rotate3, _pulse, _blink,
+        ]),
+        builder: (_, __) => CustomPaint(
+          painter: _JarvisOrbPainter(
+            r1: _rotate1.value * 2 * math.pi,
+            r2: _rotate2.value * 2 * math.pi,
+            r3: _rotate3.value * 2 * math.pi,
+            pulse: _pulse.value,
+            blink: _blink.value,
+          ),
+          size: Size(s, s),
+        ),
+      ),
     );
   }
 }
 
-class _CharacterPainter extends CustomPainter {
+class _JarvisOrbPainter extends CustomPainter {
+  final double r1, r2, r3, pulse, blink;
+
+  _JarvisOrbPainter({
+    required this.r1,
+    required this.r2,
+    required this.r3,
+    required this.pulse,
+    required this.blink,
+  });
+
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cx = w / 2;
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final center = Offset(cx, cy);
+    final maxR = size.width / 2;
 
-    final gradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      stops: const [0.0, 0.35, 0.65, 1.0],
-      colors: AppTheme.characterGradient,
+    // ── 1. Outer ambient glow ─────────────────────────────────
+    canvas.drawCircle(
+      center,
+      maxR * 0.9,
+      Paint()
+        ..color = const Color(0xFF00D4FF).withOpacity(0.04 + 0.02 * pulse)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 30),
     );
 
-    Shader makeShader(Rect rect) =>
-        gradient.createShader(Rect.fromLTWH(0, 0, w, h));
+    // ── 2. Rotating orbit rings ───────────────────────────────
+    _drawOrbitRing(canvas, center, maxR * 0.82, r1, const Color(0xFF00D4FF), 0.35);
+    _drawOrbitRing(canvas, center, maxR * 0.68, -r2 * 0.7, const Color(0xFF0066FF), 0.25);
+    _drawOrbitRing(canvas, center, maxR * 0.54, r3 * 1.2, const Color(0xFF00D4FF), 0.2);
 
-    final bodyPaint = Paint()..shader = makeShader(Rect.fromLTWH(0, 0, w, h));
-
-    // Shadow under character
-    final shadowPaint = Paint()
-      ..color = AppTheme.purple.withOpacity(0.25)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(cx, h * 0.97),
-        width: w * 0.5,
-        height: h * 0.06,
-      ),
-      shadowPaint,
+    // ── 3. Outer ring (static, fine) ─────────────────────────
+    canvas.drawCircle(
+      center, maxR * 0.82,
+      Paint()
+        ..color = const Color(0xFF00D4FF).withOpacity(0.12)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.5,
     );
 
-    // Body
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset(cx, h * 0.75),
-        width: w * 0.42,
-        height: h * 0.38,
-      ),
-      bodyPaint,
+    // ── 4. Core sphere ────────────────────────────────────────
+    // Background fill
+    canvas.drawCircle(
+      center, maxR * 0.36,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFF003355),
+            const Color(0xFF001122),
+            const Color(0xFF000811),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: maxR * 0.36)),
     );
 
-    // Left arm
+    // Core glow ring
+    canvas.drawCircle(
+      center, maxR * 0.36,
+      Paint()
+        ..color = const Color(0xFF00D4FF).withOpacity(0.25 + 0.1 * pulse)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+
+    // Core inner glow
+    canvas.drawCircle(
+      center, maxR * 0.22,
+      Paint()
+        ..color = const Color(0xFF00D4FF).withOpacity(0.08 + 0.06 * pulse)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+    );
+
+    // Core center point
+    canvas.drawCircle(
+      center, maxR * 0.06,
+      Paint()
+        ..color = const Color(0xFF00EEFF).withOpacity(0.7 + 0.3 * blink),
+    );
+
+    // ── 5. HUD arc segments ───────────────────────────────────
+    _drawArcSegments(canvas, center, maxR * 0.44, r1, const Color(0xFF00D4FF));
+
+    // ── 6. Dot indicators on outer ring ──────────────────────
+    for (int i = 0; i < 8; i++) {
+      final angle = r1 + (i / 8) * 2 * math.pi;
+      final dx = cx + maxR * 0.82 * math.cos(angle);
+      final dy = cy + maxR * 0.82 * math.sin(angle);
+      final dotOpacity = i % 3 == 0
+          ? 0.7 + 0.3 * blink
+          : 0.25;
+      canvas.drawCircle(
+        Offset(dx, dy), i % 3 == 0 ? 2.0 : 1.0,
+        Paint()..color = const Color(0xFF00D4FF).withOpacity(dotOpacity),
+      );
+    }
+
+    // ── 7. HUD labels (tiny lines mimicking data) ─────────────
+    _drawHudLines(canvas, center, maxR, r2);
+  }
+
+  void _drawOrbitRing(
+      Canvas canvas, Offset center, double r, double angle,
+      Color color, double opacity,
+      ) {
     canvas.save();
-    canvas.translate(cx - w * 0.23, h * 0.68);
-    canvas.rotate(-0.26);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset.zero,
-        width: w * 0.18,
-        height: h * 0.28,
-      ),
-      bodyPaint,
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(angle);
+
+    final path = Path()
+      ..addOval(Rect.fromCenter(center: Offset.zero, width: r * 2, height: r * 0.45));
+
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withOpacity(opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8,
     );
+
     canvas.restore();
+  }
 
-    // Right arm
-    canvas.save();
-    canvas.translate(cx + w * 0.23, h * 0.66);
-    canvas.rotate(0.26);
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: Offset.zero,
-        width: w * 0.18,
-        height: h * 0.28,
-      ),
-      bodyPaint,
-    );
-    canvas.restore();
-
-    // Head
-    canvas.drawCircle(
-      Offset(cx, h * 0.35),
-      w * 0.34,
-      bodyPaint,
-    );
-
-    // Head shine highlight
-    final shinePaint = Paint()
-      ..color = Colors.white.withOpacity(0.28)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
-    canvas.drawCircle(
-      Offset(cx - w * 0.1, h * 0.26),
-      w * 0.12,
-      shinePaint,
-    );
-
-    // Antenna stem
-    final antennaPaint = Paint()
-      ..shader = makeShader(Rect.fromLTWH(0, 0, w, h))
-      ..strokeWidth = w * 0.028
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-    canvas.drawLine(
-      Offset(cx, h * 0.01),
-      Offset(cx, h * 0.13),
-      antennaPaint,
-    );
-
-    // Antenna ball
-    final antBallPaint = Paint()
-      ..shader = LinearGradient(
-        colors: [
-          const Color(0xFFF0ABFC),
-          const Color(0xFF818CF8),
-        ],
-      ).createShader(Rect.fromCircle(
-        center: Offset(cx, h * 0.045),
-        radius: w * 0.07,
-      ));
-    canvas.drawCircle(
-      Offset(cx, h * 0.04),
-      w * 0.07,
-      antBallPaint,
-    );
-
-    // White eyes
-    final eyePaint = Paint()..color = Colors.white.withOpacity(0.92);
-    final eyeR = w * 0.085;
-    final leftEye = Offset(cx - w * 0.115, h * 0.35);
-    final rightEye = Offset(cx + w * 0.115, h * 0.35);
-    canvas.drawCircle(leftEye, eyeR, eyePaint);
-    canvas.drawCircle(rightEye, eyeR, eyePaint);
-
-    // Pupils
-    final pupilPaint = Paint()..color = const Color(0xFF1E0A3C);
-    canvas.drawCircle(leftEye.translate(eyeR * 0.12, eyeR * 0.1), eyeR * 0.52, pupilPaint);
-    canvas.drawCircle(rightEye.translate(eyeR * 0.12, eyeR * 0.1), eyeR * 0.52, pupilPaint);
-
-    // Pupil shine
-    final shineDot = Paint()..color = Colors.white;
-    canvas.drawCircle(leftEye.translate(-eyeR * 0.05, -eyeR * 0.1), eyeR * 0.22, shineDot);
-    canvas.drawCircle(rightEye.translate(-eyeR * 0.05, -eyeR * 0.1), eyeR * 0.22, shineDot);
-
-    // Smile
-    final smilePaint = Paint()
-      ..color = Colors.white.withOpacity(0.85)
+  void _drawArcSegments(
+      Canvas canvas, Offset center, double r, double startAngle, Color color,
+      ) {
+    final paint = Paint()
+      ..color = color.withOpacity(0.5)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.028
+      ..strokeWidth = 1.5
       ..strokeCap = StrokeCap.round;
 
-    final smilePath = Path();
-    smilePath.moveTo(cx - w * 0.11, h * 0.41);
-    smilePath.quadraticBezierTo(
-      cx,
-      h * 0.47,
-      cx + w * 0.11,
-      h * 0.41,
-    );
-    canvas.drawPath(smilePath, smilePaint);
+    // 4 arc segments with gaps
+    for (int i = 0; i < 4; i++) {
+      final start = startAngle + (i / 4) * 2 * math.pi;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: r),
+        start,
+        math.pi / 6, // arc length
+        false,
+        paint,
+      );
+    }
+  }
+
+  void _drawHudLines(Canvas canvas, Offset center, double maxR, double angle) {
+    final paint = Paint()
+      ..color = const Color(0xFF00D4FF).withOpacity(0.15)
+      ..strokeWidth = 0.5;
+
+    // Small radial tick marks at fixed positions
+    for (int i = 0; i < 12; i++) {
+      final a = (i / 12) * 2 * math.pi;
+      final inner = maxR * 0.86;
+      final outer = maxR * 0.92;
+      canvas.drawLine(
+        Offset(center.dx + inner * math.cos(a), center.dy + inner * math.sin(a)),
+        Offset(center.dx + outer * math.cos(a), center.dy + outer * math.sin(a)),
+        paint,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(_JarvisOrbPainter old) => true;
 }
